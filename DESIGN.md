@@ -20,7 +20,7 @@
 8. **Dark, light and system theme modes are required.** Do not implement dark mode through one-off selectors; semantic tokens drive themes. [R2][R9]
 9. **Keyboard support is required.** Every primary workflow must be operable without a mouse.
 10. **Shipyard follows the Scala Studios brand (guidelines v2.0, September 2026).** Archivo for headings, Inter for UI text, JetBrains Mono for code and data, self-hosted through `@fontsource-variable`. [R17]
-11. **Product icons use Lucide** at a 1.75 stroke. Brand/vendor marks use Simple Icons or official vendor SVGs. Do not mix icon families on the same surface. [R16]
+11. **Product icons use Iconsax** through the `Icon` component in `@shipyard/ui`, never by importing `iconsax-reactjs` directly. Brand/vendor marks use Simple Icons or official vendor SVGs. Do not mix icon families on the same surface. [R16]
 12. **Ordinary CI logs are not a fake terminal.** Use a purpose-built virtualized log viewer. Use xterm.js only for a genuinely interactive exec/shell session.
 13. **One obvious primary action per action group.** Secondary actions should be visually quiet.
 14. **Status is never communicated by color alone.** Pair semantic color with icon and text.
@@ -140,7 +140,7 @@ Shipyard therefore defaults to **medium-high desktop density**, with Compact and
 | Log viewer | custom + virtualization + ANSI parser | Search, timestamps, wrap, pause/follow, copy selection. |
 | Interactive shell | `@xterm/xterm` | Only real shell/exec sessions. |
 | Operational charts | `uPlot` | Small fast time-series; no generic chart-card factory. |
-| Icons | `lucide-react` | Only general product icon family, `strokeWidth={1.75}`. [R16] |
+| Icons | `iconsax-reactjs` via `Icon` | Only general product icon family; names live in the `ICONS` registry. [R16] |
 | Motion components | React Bits, vendored in `packages/ui/src/reactbits` | Only through `HoldToConfirm`, `RunStatus` and `Loader` in `@shipyard/ui`. |
 | Brand icons | Simple Icons / official SVG | Vendors only. |
 | Component docs | Storybook | Every reusable state documented. |
@@ -229,50 +229,62 @@ The dark theme is the root (`:root`). The light theme overrides only what change
 
 ### Dark theme (default)
 
+Neutral near-black. No warm or cool tint in the greys; orange is the only hue in the chrome.
+
 | Token | Value | Usage |
 |---|---:|---|
-| `bg.canvas` | `#111111` | Scala Ink, app background |
-| `bg.surface` | `#1C1917` | Ash, cards, panels, popovers |
-| `bg.subtle` | `#0C0B0A` | recessed wells, table headers, inputs |
-| `border.default` | `#2A2724` | separators |
-| `border.strong` | `#44403A` | control and strong boundaries |
-| `text.primary` | `#FFFFFF` | primary text |
-| `text.muted` | `#D3D0CC` | secondary text |
-| `text.faint` | `#A8A29B` | tertiary text, lowest allowed on dark |
-| `link` | `#FDB07C` | Ember Tint, inline links |
-| `action.primary` | `#FA7E26` | Ember, active rules, icons, large text |
-| `action.fill` | `#FA7E26` | primary button fill, Ink label |
-| `status.success` | `#2FA36B` | container `#0F2A1E` |
-| `status.warning` | `#E0A21B` | container `#2E2306` |
-| `status.danger` | `#E23D4F` | container `#2E1114` |
-| `status.info` | `#4D8DF6` | container `#0E1B33` |
-| `focus.ring` | `#FA7E26` | 2px ring, 2px offset |
+| `bg.canvas` | `#121212` | app background |
+| `bg.sidebar` | `#151515` | sidebar |
+| `bg.surface` | `#191919` | panels, popovers |
+| `bg.raised` | `#1E1E1E` | menus, selected segmented control |
+| `bg.subtle` | `#161616` | table headers, wells |
+| `border.default` | `#2B2B2B` | separators |
+| `border.strong` | `#3D3D3D` | strong boundaries |
+| `border.control` | `#474747` | input and select borders |
+| `text.primary` | `#F2F2F2` | primary text |
+| `text.muted` | `#A3A3A3` | secondary text |
+| `text.faint` | `#858585` | tertiary text, lowest allowed for text |
+| `text.disabled` | `#5C5C5C` | disabled labels, separators only |
+| `link` | `#FFB37A` | inline links |
+| `action.primary` / `action.fill` | `#F79544` | primary action, active icon, focus ring; Ink label on fill |
+| `status.success` | `#3FB27F` | container at 12% alpha |
+| `status.warning` | `#E5A50A` | container at 12% alpha |
+| `status.danger` | `#F2555A` | container at 12% alpha; fill `#E5484D` |
+| `status.info` | `#5B9BF5` | container at 12% alpha |
 
 ### Light theme
 
+An independent palette, not an inversion of dark.
+
 | Token | Value | Usage |
 |---|---:|---|
-| `bg.canvas` | `#FAFAF9` | Neutral 50 |
-| `bg.surface` | `#FFFFFF` | cards, panels |
-| `bg.subtle` | `#F5F4F2` | recessed wells, table headers, inputs |
-| `border.default` | `#E7E5E2` | separators |
-| `border.strong` | `#D3D0CC` | control boundaries |
-| `text.primary` | `#2A2724` | primary text |
-| `text.muted` | `#57534D` | secondary text |
-| `text.faint` | `#78716A` | tertiary text |
-| `link` / `action.primary` | `#B85110` | Ember Deep for all orange text and icons |
-| `status.*` | `#17754A` `#8C6206` `#C92438` `#255BB5` | text-safe state colours |
+| `bg.canvas` | `#FAFAFA` | app background |
+| `bg.sidebar` | `#F4F4F4` | sidebar |
+| `bg.surface` / `bg.raised` | `#FFFFFF` | panels, menus |
+| `bg.subtle` | `#F6F6F6` | table headers, wells |
+| `border.default` | `#E4E4E4` | separators |
+| `border.strong` | `#D0D0D0` | strong boundaries |
+| `border.control` | `#C4C4C4` | input and select borders |
+| `text.primary` | `#171717` | primary text |
+| `text.muted` | `#525252` | secondary text |
+| `text.faint` | `#666666` | tertiary text |
+| `link` / `action.primary` | `#A84F0C` | all orange text and icons on light |
+| `action.fill` | `#F79544` | primary button fill with Ink label |
+| `status.*` | `#177A4C` `#8A5D00` `#C8292F` `#2459B8` | text-safe state colours |
+
+All text tokens meet WCAG 2.2 AA (4.5:1) on `bg.canvas` and `bg.surface` in their theme.
 
 ### Color rules
 
-- Orange is an accent. Dark surfaces follow 70% Ink / 20% Ash / at most 10% Ember; light surfaces 80/15/5.
+- Orange marks meaningful actions and the active location only: the primary button, the active nav icon, focus rings, links. Never decoration, never section headers.
 - Ember buttons take Ink labels. Never white on Ember.
-- Orange text on light surfaces is always Ember Deep.
+- Orange text on light surfaces is always `#A84F0C`.
 - Status dots and health indicators use success, warning and danger only, never Ember or Gold.
 - Error and warning always carry an icon or text label.
 - Never place a primary Ember button inside an error container. Destructive confirmations use the danger fill.
 - No gradients in product chrome. One warm atmospheric glow behind the sign-in hero is the only exception.
-- Warm neutrals only; no cool or pure greys.
+- Neutral greys only; no warm or cool tints.
+- Disabled primary buttons use neutral greys, never a faded orange.
 
 ---
 
@@ -289,19 +301,15 @@ The dark theme is the root (`:root`). The light theme overrides only what change
 | Style | Family | Size / line | Weight | Use |
 |---|---|---|---:|---|
 | Display | Archivo | 56 / 1.02 | 800 | sign-in hero only |
-| H2 | Archivo | 30 / 1.18 | 700 | page titles, stat values |
-| H3 | Archivo | 22 / 1.26 | 700 | dialog and boot titles |
-| H4 | Archivo | 17 / 1.34 | 600 | panel titles |
-| Body | Inter | 15 / 1.6 | 400 | default UI text |
-| Body small | Inter | 13 / 1.55 | 400 | table cells, help text |
-| Caption | Inter | 12 / 1.45 | 400 | timestamps, metadata |
-| Label | Inter | 12 / 1.3 | 600 | form labels, column headers |
-| Overline | Inter | 11 / 1.2, 0.16em | 600 | uppercase section markers |
-| Button | Inter | 15 / 1.2 | 600 | all buttons |
-| Navigation | Inter | 15 / 1.2 | 500 | nav items, tabs |
-| Code | JetBrains Mono | 13 / 1.62 | 400 | logs, YAML, commands |
+| Page title | Inter | 22 / 1.3 | 600 | page headers |
+| Section title | Inter | 15 / 1.4 | 600 | panel and settings section titles |
+| Body | Inter | 14 / 22 | 400 | default UI text |
+| Body small | Inter | 13 / 20 | 400 | table cells, help text, buttons (500) |
+| Caption | Inter | 12 / 18 | 400 | timestamps, metadata, column headers |
+| Overline | Inter | 11 / 1.2 | 500 | sidebar group labels, sentence case |
+| Code | JetBrains Mono | 12–13 / 1.6 | 400 | logs, YAML, ids, permissions |
 
-Nothing outside this table is a type style.
+Archivo is reserved for branding (sign-in hero, product name). Operational content uses Inter.
 
 ### Rules
 
@@ -323,17 +331,16 @@ Nothing outside this table is a type style.
 
 - tags: `2px`
 - checkboxes, inline code: `4px`
-- controls: `8px`
-- cards and panels: `12px`
-- dialogs and the sign-in panel: `16px`
-- full rounding only for badges and avatars
+- controls (buttons, inputs, menus items): `6px`
+- panels, tables, menus: `8px`
+- dialogs: `12px`
+- full rounding only for status badges and avatars
 
 ### Control heights
 
-- compact (toolbars, top bar): `32px`
-- default: `40px`
-- prominent: `48px`
-- touch targets: `44px` minimum
+- compact (toolbars, segmented controls): `32px`
+- default: `36px`
+- prominent and touch targets: `44px`
 
 ### Elevation
 
@@ -345,30 +352,36 @@ Surface colour and a hairline border first. Shadows only for things that float: 
 
 ### Canonical product icons
 
-Use direct imports from `lucide-react` with `strokeWidth={1.75}`.
+Render icons with `<Icon name="…" />` from `@shipyard/ui`. Add new names to the `ICONS` registry in `packages/ui/src/components/Icon.tsx`; never import `iconsax-reactjs` in app code.
 
-| Meaning | Icon |
+| Meaning | Name |
 |---|---|
-| Dashboard | `LayoutDashboard` |
-| Projects | `Folder` |
-| Pipelines | `GitBranch` |
-| Artifacts | `Box` |
-| Registry | `Container` |
-| Releases | `Rocket` |
-| Deployments | `Warehouse` |
-| Runners | `Server` |
-| Cluster | `Network` |
-| Settings | `Settings` |
-| Notifications | `Bell` |
+| Overview | `overview` |
+| Projects | `projects` |
+| Pipelines | `pipelines` |
+| Registry | `registry` |
+| Releases | `releases` |
+| Deployments | `deployments` |
+| Runners | `runners` |
+| Cluster | `cluster` |
+| Access tokens | `tokens` |
+| Notifications | `notifications` |
+
+### Variants
+
+- `Linear` by default.
+- `Bold` for the active nav item only.
+- `Bulk` for empty-state illustrations (`EmptyState` does this).
+- `TwoTone` only where two layers carry meaning; never decorative.
 
 ### Rules
 
-- sizes: 16, 20, 24
-- default colour: `text.faint`; active colour: `action.primary`
-- outline everywhere; filled only for a status indicator that must read at small sizes
-- icon-only buttons MUST have an accessible label
+- sizes: 14, 16, 20; 32 for empty states
+- colour is `currentColor`; active nav icon uses `action.primary`
+- icons sit inline beside their label, never inside a coloured square or circle
+- icon-only buttons MUST pass `label` or carry `aria-label`
 - do not use emoji as product icons
-- vendor brands must not be recoloured in ways that violate their brand rules
+- vendor brands keep their own marks and are not recoloured against their brand rules
 
 ---
 
@@ -377,43 +390,35 @@ Use direct imports from `lucide-react` with `strokeWidth={1.75}`.
 ### Desktop shell
 
 ```text
-+--------------------------------------------------------------+
-| Topbar: project/context | global search | status | account   |
 +------------+-------------------------------------------------+
-| Sidebar    | Page header: title | context | primary action   |
-|            +-------------------------------------------------+
-| Overview   | Toolbar / filters / tabs                         |
-| Projects   +-------------------------------------------------+
-| Pipelines  | Main work area                                  |
-| Artifacts  |                                                  |
-| Registry   |                         [optional inspector]      |
-| Releases   |                                                  |
-| Deploy     |                                                  |
-| Runners    |                                                  |
-| Cluster    |                                                  |
+| Org menu   | Breadcrumb            | project filter | bell    |
+| Search ⌘K  +-------------------------------------------------+
+|            | Page header: title | description | primary action|
+| Workspace  +-------------------------------------------------+
+| Delivery   | Main work area                                  |
+| Infra      |                                                  |
+| Admin      |                                                  |
+| Developer  |                                                  |
+| Account    |                                                  |
 +------------+-------------------------------------------------+
 ```
 
 Dimensions:
-- topbar: `64px`, breadcrumb on the left, project, notifications, theme and account on the right
-- sidebar: `264px`, grouped as Overview/Projects, Delivery, Infrastructure, Administration
-- below `960px` the sidebar becomes a drawer
-- page gutter: `48px` desktop, `32px` tablet, `20px` mobile
+- topbar: `48px`, sticky, breadcrumb (`<ol>`) on the left, project filter and notifications on the right; page content and tabs scroll beneath it without overlap
+- sidebar: `240px`, collapsible to `56px` icons-only (`Ctrl+\`, remembered per browser)
+- account menu in the sidebar footer: settings, access tokens, theme, sign out
+- below `960px` the sidebar becomes a drawer opened from the topbar menu button
+- below `640px` the breadcrumb shows only the current page
 
-### Navigation order
+### Navigation groups
 
-1. Overview
-2. Projects
-3. Pipelines
-4. Artifacts
-5. Registry
-6. Releases
-7. Deployments
-8. Runners
-9. Cluster
-10. Settings
+1. **Workspace:** Overview, Projects
+2. **Delivery:** Pipelines, Registry, Releases, Deployments
+3. **Infrastructure:** Runners, Cluster
+4. **Administration:** Organization, Instance (instance admins only)
+5. **Developer:** API reference, Access tokens
 
-Do not reorder navigation based on usage analytics or permissions. Hide unavailable sections when appropriate, but preserve relative order.
+Do not reorder navigation based on usage analytics or permissions. Hide unavailable sections, but preserve relative order.
 
 ### Command palette
 
@@ -428,6 +433,8 @@ Initial commands:
 - trigger pipeline (when permitted)
 - create release (when permitted)
 - theme switch
+
+Results come only from lists the API already returned for the current user, so the palette never reveals a resource the user cannot open.
 
 Dangerous actions do not execute immediately from command search; they open the relevant confirmation flow.
 
@@ -1038,35 +1045,34 @@ Add/modify:
 ```css
 :root,
 [data-theme="dark"] {
-  --sy-color-bg-canvas: #111111;
+  --sy-color-bg-canvas: #121212;
   --sy-color-bg-surface: #1c1917;
-  --sy-color-text-primary: #ffffff;
-  --sy-color-text-muted: #d3d0cc;
-  --sy-color-border-default: #2a2724;
-  --sy-color-action-primary: #fa7e26;
+  --sy-color-text-primary: #f2f2f2;
+  --sy-color-text-muted: #a3a3a3;
+  --sy-color-border-default: #2b2b2b;
+  --sy-color-action-primary: #f79544;
 }
 
 [data-theme="light"] {
-  --sy-color-bg-canvas: #fafaf9;
+  --sy-color-bg-canvas: #fafafa;
   --sy-color-bg-surface: #ffffff;
-  --sy-color-text-primary: #2a2724;
-  --sy-color-text-muted: #57534d;
-  --sy-color-border-default: #e7e5e2;
-  --sy-color-action-primary: #b85110;
+  --sy-color-text-primary: #171717;
+  --sy-color-text-muted: #525252;
+  --sy-color-border-default: #e4e4e4;
+  --sy-color-action-primary: #a84f0c;
 }
 ```
 
 ### Component imports
 
 ```tsx
-import { Button, DataTable, StatusBadge } from '@shipyard/ui';
-import { RefreshCw } from 'lucide-react';
+import { Button, DataTable, Icon, StatusBadge } from '@shipyard/ui';
 ```
 
 Preferred:
 
 ```tsx
-<Button variant="secondary" icon={<RefreshCw size={16} strokeWidth={1.75} />}>
+<Button variant="secondary" icon={<Icon name="refresh" />}>
   Retry failed
 </Button>
 ```
@@ -1097,7 +1103,7 @@ The component is responsible for icon, semantic color and accessible text.
 ### Visual system
 
 - [ ] Archivo / Inter / JetBrains Mono only.
-- [ ] Lucide product icons only.
+- [ ] Iconsax product icons through `Icon` only.
 - [ ] Semantic tokens only.
 - [ ] 4px spacing scale.
 - [ ] 8px controls / 12px panels.
@@ -1190,8 +1196,8 @@ Do not silently drift.
   https://react-aria.adobe.com/
 - **[R15] TanStack Table.** Headless data-grid engine with full control over markup and styling.  
   https://tanstack.com/table/latest
-- **[R16] Lucide.** ISC-licensed icon set on a 24px grid; the Scala Studios approved base set.  
-  https://lucide.dev
+- **[R16] Iconsax.** MIT-licensed icon set on a 24px grid with Linear, Bold, Bulk and TwoTone variants.  
+  https://iconsax.io
 - **[R17] Scala Studios brand guidelines v2.0.** Logo, colour, typography, layout and interface rules, September 2026.
 - **[R18] WCAG 2.2 - Target Size Minimum.** Minimum target-size accessibility guidance.  
   https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html
