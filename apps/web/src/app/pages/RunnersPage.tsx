@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, HoldToConfirm, Icon, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, EmptyState, HoldToConfirm, Panel, StatusBadge } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
@@ -19,22 +19,12 @@ function formatAge(ms: number | null): string {
   return `${Math.round(ms / 3_600_000)}h ago`;
 }
 
-function pingClass(ms: number | null): string {
-  if (ms == null) return styles.ping;
-  if (ms < 120) return styles.pingGood;
-  if (ms < 400) return styles.pingWarn;
-  return styles.pingBad;
-}
-
 function RunnerHeartbeat({ runner, now }: { runner: Runner; now: number }) {
   const alive = isRunnerAlive(runner, now);
   const age = heartbeatAgeMs(runner.last_heartbeat_at, now);
 
   return (
     <div className={styles.heartbeat} title={runner.last_heartbeat_at ? formatTime(runner.last_heartbeat_at) : "No heartbeat yet"}>
-      <span className={styles.heartWrap} aria-hidden="true">
-        <Icon name="activity" size={18} variant={alive ? "Bold" : "Linear"} className={alive ? styles.heartAlive : styles.heartDead} />
-      </span>
       <span className={styles.heartbeatCopy}>
         <span className={alive ? styles.heartbeatStateAlive : styles.heartbeatStateDead}>{alive ? "Alive" : "Dead"}</span>
         <span className={styles.heartbeatMeta}>
@@ -56,14 +46,11 @@ export function RunnersPage() {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
   const [now, setNow] = useState(() => Date.now());
-  const [apiPingMs, setApiPingMs] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   async function refresh() {
-    const started = performance.now();
     try {
       const res = await api.listRunners();
-      setApiPingMs(Math.round(performance.now() - started));
       setRunners(res.runners ?? []);
       setNow(Date.now());
     } finally {
@@ -126,15 +113,65 @@ export function RunnersPage() {
     <div className={table.stack}>
       <PageHeader
         title="Runners"
-        description="One-click install like Pterodactyl Wings — generate a token and run the curl | bash script on any machine."
-        actions={
-          <Button variant="secondary" loading={busy} onClick={() => void createInstall()}>
-            Create runner install
-          </Button>
-        }
+        description="Machines that pick up pipeline jobs. A runner stays alive while it sends heartbeats."
       />
 
-      <Panel title="New runner" meta={<StatusBadge status="info">auto · docker · binary</StatusBadge>}>
+      <Panel
+        title="Fleet"
+        meta={
+          <StatusBadge status={aliveCount ? "success" : runners.length ? "danger" : "neutral"}>
+            {aliveCount}/{runners.length} alive
+          </StatusBadge>
+        }
+      >
+        {loading ? (
+          <TableSkeleton />
+        ) : runners.length === 0 ? (
+          <EmptyState title="No runners registered" description="Add one below. It appears here after its first heartbeat." />
+        ) : (
+          <DataTable>
+            <thead>
+              <tr>
+                <th>Runner</th>
+                <th>Heartbeat</th>
+                <th>Status</th>
+                <th>Labels</th>
+                <th>Drained</th>
+                <th className={table.actionCol} />
+              </tr>
+            </thead>
+            <tbody>
+              {runners.map((r) => {
+                const alive = isRunnerAlive(r, now);
+                return (
+                  <tr key={r.id}>
+                    <td>
+                      <span className={styles.nameTitle}>{r.name}</span>
+                    </td>
+                    <td>
+                      <RunnerHeartbeat runner={r} now={now} />
+                    </td>
+                    <td>
+                      <StatusBadge status={runStatus(alive ? r.status : "offline")}>{alive ? r.status : "offline"}</StatusBadge>
+                    </td>
+                    <td className="mono">{(r.labels ?? []).join(", ") || "—"}</td>
+                    <td>{r.drained ? "yes" : "no"}</td>
+                    <td className={table.actionCol}>
+                      {alive || r.status === "busy" ? null : (
+                        <HoldToConfirm size="sm" doneLabel="Removed" onConfirm={() => void removeRunner(r)}>
+                          Hold to remove
+                        </HoldToConfirm>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </DataTable>
+        )}
+      </Panel>
+
+      <Panel title="Add a runner" description="Generates a single-use registration token valid for 24 hours and the command that installs the runner with it.">
         <form className={form.row} onSubmit={(e) => void createInstall(e)}>
           <FormField label="Runner name" htmlFor="runner-name">
             <input id="runner-name" className={table.input} value={name} onChange={(e) => setName(e.target.value)} required />
@@ -199,85 +236,9 @@ export function RunnersPage() {
               <code className="mono">{install.token}</code>
             </div>
           </div>
-        ) : (
-          <EmptyState
-            title="No install pending"
-            description="Generate a command, then paste it on a Linux host with Docker or Go."
-          />
-        )}
+        ) : null}
       </Panel>
 
-      <Panel
-        title="Fleet"
-        meta={
-          <div className={styles.meta}>
-            <StatusBadge status={aliveCount ? "success" : runners.length ? "danger" : "neutral"}>
-              {aliveCount}/{runners.length} alive
-            </StatusBadge>
-            <span className={pingClass(apiPingMs)} title="API round-trip for runner list">
-              ping {apiPingMs == null ? "—" : `${apiPingMs} ms`}
-            </span>
-          </div>
-        }
-      >
-        {loading ? (
-          <TableSkeleton />
-        ) : runners.length === 0 ? (
-          <EmptyState title="No runners online" description="After install, this table shows heartbeat and alive/dead state." />
-        ) : (
-          <DataTable>
-            <thead>
-              <tr>
-                <th>Runner</th>
-                <th>Heartbeat</th>
-                <th>Status</th>
-                <th>Labels</th>
-                <th>Drained</th>
-                <th className={table.actionCol} />
-              </tr>
-            </thead>
-            <tbody>
-              {runners.map((r) => {
-                const alive = isRunnerAlive(r, now);
-                return (
-                  <tr key={r.id}>
-                    <td>
-                      <div className={styles.nameCell}>
-                        <span className={styles.heartWrap} aria-hidden="true">
-                                            {alive ? (
-                            <Icon name="activity" variant="Bold" className={styles.heartAlive} />
-                          ) : (
-                            <Icon name="activity" className={styles.heartDead} />
-                          )}
-                        </span>
-                        <span className={styles.nameText}>
-                          <span className={styles.nameTitle}>{r.name}</span>
-                          <span className={table.muted}>{alive ? "Connected" : "No recent heartbeat"}</span>
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <RunnerHeartbeat runner={r} now={now} />
-                    </td>
-                    <td>
-                      <StatusBadge status={runStatus(alive ? r.status : "offline")}>{alive ? r.status : "offline"}</StatusBadge>
-                    </td>
-                    <td className="mono">{(r.labels ?? []).join(", ") || "—"}</td>
-                    <td>{r.drained ? "yes" : "no"}</td>
-                    <td className={table.actionCol}>
-                      {alive || r.status === "busy" ? null : (
-                        <HoldToConfirm size="sm" doneLabel="Removed" onConfirm={() => void removeRunner(r)}>
-                          Hold to remove
-                        </HoldToConfirm>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </DataTable>
-        )}
-      </Panel>
     </div>
   );
 }

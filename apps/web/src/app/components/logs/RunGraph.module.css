@@ -1,0 +1,67 @@
+.graph {
+  display: flex;
+  gap: var(--sy-space-8);
+  padding: var(--sy-space-4) 20px 20px;
+  overflow-x: auto;
+}
+
+.stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sy-space-2);
+  flex: 0 0 220px;
+}
+
+.stage + .stage::before {
+  content: "";
+  position: absolute;
+  top: 46px;
+  left: calc(-1 * var(--sy-space-8));
+  width: var(--sy-space-8);
+  border-top: 1px solid var(--sy-color-border-strong);
+}
+
+.stageLabel {
+  color: var(--sy-color-text-faint);
+  font-size: 12px;
+}
+
+.node {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sy-space-2);
+  min-height: 40px;
+  padding: 0 var(--sy-space-3);
+  border: 1px solid var(--sy-color-border-default);
+  border-radius: var(--sy-radius-control);
+  background: var(--sy-color-bg-canvas);
+  color: var(--sy-color-text-primary);
+  font: inherit;
+  font-size: var(--sy-text-sm-size);
+  text-align: left;
+  cursor: pointer;
+}
+
+.node:hover {
+  border-color: var(--sy-color-border-strong);
+  background: var(--sy-color-bg-hover);
+}
+
+.node[aria-pressed="true"] {
+  border-color: var(--sy-color-action-primary);
+  background: var(--sy-color-bg-selected);
+}
+
+.node:focus-visible {
+  outline: 2px solid var(--sy-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.duration {
+  flex: none;
+  color: var(--sy-color-text-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

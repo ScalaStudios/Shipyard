@@ -58,23 +58,8 @@
   min-width: 0;
 }
 
-.heartWrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-}
 
-.heartAlive {
-  color: var(--sy-color-status-success);
-}
 
-.heartDead {
-  color: var(--sy-color-status-danger);
-}
 
 .heartbeatCopy {
   display: flex;
@@ -104,56 +89,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-.ping,
-.pingGood,
-.pingWarn,
-.pingBad {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sy-space-2);
-  padding: 0 var(--sy-space-2);
-  height: 24px;
-  border: 1px solid var(--sy-color-border-strong);
-  border-radius: var(--sy-radius-check);
-  font-family: var(--sy-font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-  color: var(--sy-color-text-muted);
-  background: transparent;
-}
 
-.pingGood {
-  border-color: color-mix(in srgb, var(--sy-color-status-success) 20%, transparent);
-  background: var(--sy-color-status-success-container);
-  color: var(--sy-color-status-success);
-}
 
-.pingWarn {
-  border-color: color-mix(in srgb, var(--sy-color-status-warning) 20%, transparent);
-  background: var(--sy-color-status-warning-container);
-  color: var(--sy-color-status-warning);
-}
 
-.pingBad {
-  border-color: color-mix(in srgb, var(--sy-color-status-danger) 20%, transparent);
-  background: var(--sy-color-status-danger-container);
-  color: var(--sy-color-status-danger);
-}
 
-.nameCell {
-  display: flex;
-  align-items: center;
-  gap: var(--sy-space-3);
-  min-width: 0;
-}
 
-.nameText {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sy-space-1);
-  min-width: 0;
-}
 
 .nameTitle {
   font-size: 13px;

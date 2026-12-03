@@ -3,6 +3,7 @@ import { Button, EmptyState, Panel, StatusBadge } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
+import { ProjectChooser } from "../components/ProjectChooser";
 import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { useWorkspace } from "../context/WorkspaceContext";
@@ -58,7 +59,7 @@ export function ReleasesPage() {
     <div className={table.stack}>
       <PageHeader title="Releases" description="Versioned release records that can be deployed to environments." />
       {!org || !project ? (
-        <EmptyState title="Select a project" description="Releases are scoped to a project." />
+        <ProjectChooser purpose="Releases" />
       ) : (
         <Panel title="Releases" meta={<StatusBadge status="info">{releases.length}</StatusBadge>}>
           <form className={form.row} onSubmit={createRelease}>

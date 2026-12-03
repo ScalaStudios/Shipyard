@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Button, EmptyState, Panel, RunStatus } from "@shipyard/ui";
+import { Button, EmptyState, Icon, Panel, RunStatus } from "@shipyard/ui";
 import table from "../components/DataTable.module.css";
+import { LogViewer } from "../components/logs/LogViewer";
+import { RunGraph } from "../components/logs/RunGraph";
+import { TableSkeleton } from "../components/TableSkeleton";
 import { PageHeader } from "../components/PageHeader";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { api, Job, LogLine, PipelineRun } from "../api";
-import { formatTime } from "../lib/format";
+import { formatDuration, formatTime } from "../lib/format";
 import { usePageTitle } from "../lib/usePageTitle";
 
 const ACTIVE_STATUSES = ["pending", "queued", "running"];
@@ -24,8 +27,6 @@ export function RunDetailPage() {
   const jobRef = useRef<string | null>(null);
   const inFlight = useRef(false);
   const lastSeq = useRef(0);
-  const logRef = useRef<HTMLPreElement | null>(null);
-  const stick = useRef(true);
 
   const active = !run || ACTIVE_STATUSES.includes(run.status);
 
@@ -33,11 +34,14 @@ export function RunDetailPage() {
 
   async function loadLogs(projectID: string, id: string, cancelled?: () => boolean) {
     if (!org) return;
-    const res = await api.jobLogs(org.id, projectID, id, lastSeq.current);
-    const lines = res.logs ?? [];
-    if (cancelled?.() || jobRef.current !== id || lines.length === 0) return;
-    lastSeq.current = lines.reduce((max, l) => (typeof l.seq === "number" && l.seq > max ? l.seq : max), lastSeq.current);
-    setLogs((prev) => [...prev, ...lines]);
+    for (;;) {
+      const res = await api.jobLogs(org.id, projectID, id, lastSeq.current);
+      const lines = res.logs ?? [];
+      if (cancelled?.() || jobRef.current !== id || lines.length === 0) return;
+      lastSeq.current = lines.reduce((max, l) => (typeof l.seq === "number" && l.seq > max ? l.seq : max), lastSeq.current);
+      setLogs((prev) => [...prev, ...lines]);
+      if (!res.has_more) return;
+    }
   }
 
   function selectJob(id: string | null) {
@@ -45,7 +49,6 @@ export function RunDetailPage() {
     lastSeq.current = 0;
     setJobID(id);
     setLogs([]);
-    stick.current = true;
   }
 
   async function load(projectID: string, cancelled?: () => boolean) {
@@ -112,18 +115,6 @@ export function RunDetailPage() {
     };
   }, [org?.id, runProjectID, runId, active]);
 
-  useEffect(() => {
-    const el = logRef.current;
-    if (!el || !stick.current) return;
-    el.scrollTop = el.scrollHeight;
-  }, [logs]);
-
-  function onLogScroll() {
-    const el = logRef.current;
-    if (!el) return;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 40;
-  }
-
   async function refresh() {
     setRefreshing(true);
     try {
@@ -161,70 +152,84 @@ export function RunDetailPage() {
     }
   }
 
+  const job = jobs.find((j) => j.id === jobID) ?? null;
+  const now = Date.now();
+
   if (!org) {
     return <EmptyState title="Select an organization" />;
   }
 
   return (
     <div className={table.stack}>
+      <div className={table.backRow}>
+        <Link to="/pipelines">
+          <Icon name="chevronLeft" size={14} /> Pipelines
+        </Link>
+      </div>
       <PageHeader
-        title={run ? `Run #${run.number}` : "Run detail"}
-        description={run ? `Status ${run.status} · created ${formatTime(run.created_at)}` : "Inspect jobs and logs."}
+        title={run ? `Run #${run.number}` : "Run"}
+        description={
+          run
+            ? [
+                run.git_ref?.replace(/^refs\/(heads|tags)\//, ""),
+                run.git_sha?.slice(0, 7),
+                run.trigger_type,
+                `started ${formatTime(run.started_at ?? run.created_at)}`,
+                run.started_at ? formatDuration(run.started_at, run.finished_at, now) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : undefined
+        }
         actions={
           <>
-            <Button variant="secondary" onClick={() => void refresh()} loading={refreshing}>
-              Refresh
-            </Button>
-            {run && (run.status === "running" || run.status === "queued" || run.status === "pending") ? (
+            {run ? <RunStatus status={run.status} /> : null}
+            {run && active ? (
               <Button variant="secondary" onClick={() => void cancel()} loading={busy}>
-                Cancel
+                Cancel run
               </Button>
             ) : null}
-            <Link to="/pipelines">
-              <Button variant="secondary">Back to pipelines</Button>
-            </Link>
+            {active ? null : (
+              <Button variant="ghost" icon={<Icon name="refresh" />} onClick={() => void refresh()} loading={refreshing}>
+                Refresh
+              </Button>
+            )}
           </>
         }
       />
 
       {missing ? (
-        <EmptyState
-          title="Run not found"
-          description="This run is not in the selected organization, or you no longer have access to it."
-        />
+        <EmptyState title="Run not found" description="It is not in this organization, or you no longer have access to it." />
       ) : !run ? (
-        <EmptyState title="Loading run…" />
+        <TableSkeleton />
       ) : (
-        <Panel
-          title="Jobs + logs"
-          meta={<RunStatus status={run.status} />}
-        >
-          <div className={table.split} style={{ padding: "0 24px 24px" }}>
-            <ul className={table.jobList}>
-              {jobs.map((job) => (
-                <li key={job.id}>
-                  <button
-                    type="button"
-                    className={jobID === job.id ? table.jobActive : table.jobItem}
-                    onClick={() => void openJob(job.id)}
-                  >
-                    <strong>{job.name}</strong>
-                    <RunStatus status={job.status} />
-                  </button>
-                  {job.error_message ? (
-                    <div className={table.muted} style={{ padding: "0 12px 12px", fontSize: 12, lineHeight: "16px" }}>
-                      {job.error_message}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-              {jobs.length === 0 ? <li className={table.jobItem}>No jobs yet</li> : null}
-            </ul>
-            <pre className={table.logs} ref={logRef} onScroll={onLogScroll}>
-              {logs.length === 0 ? "No log lines yet." : logs.map((l) => l.line ?? "").join("\n")}
-            </pre>
-          </div>
-        </Panel>
+        <>
+          {run.error_message ? <div className={table.error}>{run.error_message}</div> : null}
+          <Panel title="Jobs" meta={<span className={table.muted}>{jobs.length}</span>}>
+            {jobs.length ? (
+              <RunGraph jobs={jobs} selected={jobID} onSelect={(id) => void openJob(id)} now={now} />
+            ) : (
+              <EmptyState title="No jobs yet" description="Jobs appear once the pipeline is planned." />
+            )}
+          </Panel>
+          {job ? (
+            <Panel
+              title={job.name}
+              meta={<RunStatus status={job.status} />}
+              description={[
+                job.runner_labels?.length ? `runs on ${job.runner_labels.join(", ")}` : "",
+                job.started_at ? `${formatDuration(job.started_at, job.finished_at, now)}` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              <div className={table.stackTight} style={{ padding: "0 20px 20px" }}>
+                {job.error_message ? <div className={table.error}>{job.error_message}</div> : null}
+                <LogViewer key={job.id} lines={logs} fileName={`run-${run.number}-${job.name}.log`} live={ACTIVE_STATUSES.includes(job.status) || job.status === "leased"} />
+              </div>
+            </Panel>
+          ) : null}
+        </>
       )}
     </div>
   );

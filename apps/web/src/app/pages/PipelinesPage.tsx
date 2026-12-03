@@ -4,6 +4,7 @@ import { Button, EmptyState, Panel, StatusBadge, RunStatus } from "@shipyard/ui"
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
+import { ProjectChooser } from "../components/ProjectChooser";
 import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { useWorkspace } from "../context/WorkspaceContext";
@@ -84,7 +85,7 @@ export function PipelinesPage() {
       />
 
       {!org || !project ? (
-        <EmptyState title="Select a project" description="Pipelines are scoped to an organization project." />
+        <ProjectChooser purpose="Pipelines" />
       ) : (
         <>
           <Panel title="Definitions" meta={<StatusBadge status="info">{pipelines.length}</StatusBadge>}>

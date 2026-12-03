@@ -10,7 +10,7 @@
   --sm-strike-delay: 180ms;
   --sm-muted: 0.55;
   --sm-check-delay: 120ms;
-  --sm-label-o: 0.65;
+  --sm-label-o: 0.8;
   --sm-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --sm-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
@@ -99,7 +99,7 @@
 
 .status-mark__label {
   position: relative;
-  color: var(--sm-color);
+  color: inherit;
   font-size: var(--sm-font);
   line-height: 1.25;
   opacity: var(--sm-label-o);
@@ -111,7 +111,7 @@
 }
 
 .status-mark[data-status='done'] {
-  --sm-label-o: 0.6;
+  --sm-label-o: 1;
 }
 
 .status-mark[data-status='failed'] {

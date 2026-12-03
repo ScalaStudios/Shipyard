@@ -4,6 +4,7 @@ import { Button, EmptyState, Panel, StatusBadge, RunStatus } from "@shipyard/ui"
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
+import { ProjectChooser } from "../components/ProjectChooser";
 import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { useWorkspace } from "../context/WorkspaceContext";
@@ -91,7 +92,7 @@ export function DeploymentsPage() {
     <div className={table.stack}>
       <PageHeader title="Deployments" description="Promote releases into named environments." />
       {!org || !project ? (
-        <EmptyState title="Select a project" description="Environments and deployments are scoped to a project." />
+        <ProjectChooser purpose="Environments and deployments" />
       ) : (
         <>
           <Panel title="Environments" meta={<StatusBadge status="info">{environments.length}</StatusBadge>}>

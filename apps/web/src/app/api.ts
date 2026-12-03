@@ -423,7 +423,7 @@ export const api = {
       body: "{}",
     }),
   jobLogs: (orgID: string, projectID: string, jobID: string, after?: number) =>
-    request<{ logs: LogLine[] }>(
+    request<{ logs: LogLine[]; has_more?: boolean }>(
       `/api/v1/orgs/${orgID}/projects/${projectID}/jobs/${jobID}/logs${
         typeof after === "number" && after > 0 ? `?after=${after}` : ""
       }`,

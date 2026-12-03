@@ -152,3 +152,14 @@ export function describeAgent(ua: string): string {
             : "";
   return os ? `${browser} on ${os}` : browser;
 }
+
+export function formatDuration(start?: string | null, end?: string | null, now = Date.now()): string {
+  if (!start) return "";
+  const ms = (end ? new Date(end).getTime() : now) - new Date(start).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
