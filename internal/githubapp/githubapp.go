@@ -1,6 +1,7 @@
 package githubapp
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -95,12 +96,24 @@ func AppJWT(cfg Config, now time.Time) (string, error) {
 }
 
 func InstallationToken(ctx context.Context, cfg Config, installationID string) (string, time.Time, error) {
+	return mintInstallationToken(ctx, cfg, installationID, nil)
+}
+
+func ReadOnlyRepoToken(ctx context.Context, cfg Config, installationID, repo string) (string, time.Time, error) {
+	body, _ := json.Marshal(map[string]any{
+		"repositories": []string{repo},
+		"permissions":  map[string]string{"contents": "read"},
+	})
+	return mintInstallationToken(ctx, cfg, installationID, body)
+}
+
+func mintInstallationToken(ctx context.Context, cfg Config, installationID string, body []byte) (string, time.Time, error) {
 	token, err := AppJWT(cfg, time.Now().UTC())
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	endpoint := fmt.Sprintf("%s/app/installations/%s/access_tokens", cfg.apiBase(), strings.TrimSpace(installationID))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -111,15 +124,15 @@ func InstallationToken(ctx context.Context, cfg Config, installationID string) (
 		return "", time.Time{}, err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
-		return "", time.Time{}, fmt.Errorf("github app token %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return "", time.Time{}, fmt.Errorf("github app token %s: %s", resp.Status, strings.TrimSpace(string(respBody)))
 	}
 	var payload struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if err := json.Unmarshal(body, &payload); err != nil {
+	if err := json.Unmarshal(respBody, &payload); err != nil {
 		return "", time.Time{}, err
 	}
 	if payload.Token == "" {
