@@ -4,8 +4,12 @@ info:
   version: 0.1.0
   description: |
     REST API for the Shipyard control plane. Automation authenticates with a
-    Bearer API token. Tokens carrying registry scopes are rejected on the
-    general API; use an unscoped token for API and MCP automation.
+    Bearer fine-grained personal access token (prefix `sy_pat_`). A token can
+    only reach the organizations, projects and environments it was granted,
+    holds only the permissions it was granted, and is further capped by the
+    owner's current role. Each operation lists the permission it needs in
+    `x-required-permission`; operations without one cannot be called with a
+    fine-grained token and need a browser session.
 servers:
   - url: https://shipyard.scala.gg
     description: production
@@ -21,6 +25,9 @@ tags:
   - name: pipelines
   - name: runs
   - name: runners
+  - name: access
+  - name: service-accounts
+  - name: audit
 paths:
   /api/v1/system/info:
     get:
@@ -252,6 +259,323 @@ paths:
                       $ref: "#/components/schemas/Runner"
         "401":
           $ref: "#/components/responses/Error"
+  /api/v1/access/permissions:
+    get:
+      tags:
+        - access
+      summary: List token permissions
+      description: The permission registry, including which permissions imply others.
+      responses:
+        "200":
+          description: permission definitions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  permissions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PermissionDefinition"
+        "401":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/tokens:
+    get:
+      tags:
+        - access
+      summary: List personal access tokens
+      parameters:
+        - name: include_revoked
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: tokens owned by the current user; secrets are never returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApiToken"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      tags:
+        - access
+      summary: Create a fine-grained token
+      description: |
+        Sending `permissions` creates a fine-grained token. Requests without
+        `permissions` create a legacy token and receive a `Deprecation` header.
+        The secret is returned once and cannot be retrieved again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTokenRequest"
+      responses:
+        "201":
+          description: token created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedToken"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/tokens/{tokenID}:
+    parameters:
+      - $ref: "#/components/parameters/TokenID"
+    get:
+      tags:
+        - access
+      summary: Get a token
+      responses:
+        "200":
+          description: token metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    $ref: "#/components/schemas/ApiToken"
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      tags:
+        - access
+      summary: Rename a token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+      responses:
+        "200":
+          description: updated token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    $ref: "#/components/schemas/ApiToken"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags:
+        - access
+      summary: Revoke a token
+      responses:
+        "200":
+          $ref: "#/components/responses/Status"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/tokens/{tokenID}/rotate:
+    parameters:
+      - $ref: "#/components/parameters/TokenID"
+    post:
+      tags:
+        - access
+      summary: Rotate a token
+      description: Issues a new secret with the same access and expiry and revokes the old token immediately. Legacy tokens cannot be rotated.
+      responses:
+        "201":
+          description: replacement token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedToken"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/sessions:
+    get:
+      tags:
+        - access
+      summary: List browser sessions
+      responses:
+        "200":
+          description: active sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Session"
+  /api/v1/me/sessions/{sessionID}:
+    delete:
+      tags:
+        - access
+      summary: Revoke a session
+      parameters:
+        - name: sessionID
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Status"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/v1/me/activity:
+    get:
+      tags:
+        - audit
+      summary: Your recent account activity
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          $ref: "#/components/responses/AuditEvents"
+  /api/v1/orgs/{orgID}/audit:
+    get:
+      tags:
+        - audit
+      summary: Organization audit log
+      parameters:
+        - $ref: "#/components/parameters/OrgID"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          $ref: "#/components/responses/AuditEvents"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/orgs/{orgID}/service-accounts:
+    parameters:
+      - $ref: "#/components/parameters/OrgID"
+    get:
+      tags:
+        - service-accounts
+      summary: List service accounts
+      responses:
+        "200":
+          description: service accounts in the organization
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service_accounts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ServiceAccount"
+    post:
+      tags:
+        - service-accounts
+      summary: Create a service account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - role
+              properties:
+                name:
+                  type: string
+                  pattern: "^[a-z0-9][a-z0-9-]{1,38}$"
+                role:
+                  type: string
+                  enum:
+                    - admin
+                    - maintainer
+                    - developer
+                    - viewer
+                description:
+                  type: string
+      responses:
+        "201":
+          description: service account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service_account:
+                    $ref: "#/components/schemas/ServiceAccount"
+        "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/orgs/{orgID}/service-accounts/{accountID}:
+    delete:
+      tags:
+        - service-accounts
+      summary: Delete a service account and its tokens
+      parameters:
+        - $ref: "#/components/parameters/OrgID"
+        - $ref: "#/components/parameters/AccountID"
+      responses:
+        "200":
+          $ref: "#/components/responses/Status"
+  /api/v1/orgs/{orgID}/service-accounts/{accountID}/tokens:
+    parameters:
+      - $ref: "#/components/parameters/OrgID"
+      - $ref: "#/components/parameters/AccountID"
+    get:
+      tags:
+        - service-accounts
+      summary: List service account tokens
+      responses:
+        "200":
+          description: active tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApiToken"
+    post:
+      tags:
+        - service-accounts
+      summary: Create a service account token
+      description: Always fine-grained and limited to this organization.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTokenRequest"
+      responses:
+        "201":
+          description: token created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedToken"
+  /api/v1/orgs/{orgID}/service-accounts/{accountID}/tokens/{tokenID}:
+    delete:
+      tags:
+        - service-accounts
+      summary: Revoke a service account token
+      parameters:
+        - $ref: "#/components/parameters/OrgID"
+        - $ref: "#/components/parameters/AccountID"
+        - $ref: "#/components/parameters/TokenID"
+      responses:
+        "200":
+          $ref: "#/components/responses/Status"
 components:
   securitySchemes:
     bearerAuth:
@@ -273,7 +597,46 @@ components:
       required: true
       schema:
         type: string
+    TokenID:
+      name: tokenID
+      in: path
+      required: true
+      schema:
+        type: string
+    AccountID:
+      name: accountID
+      in: path
+      required: true
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        maximum: 200
+        default: 100
   responses:
+    Status:
+      description: done
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status:
+                type: string
+    AuditEvents:
+      description: audit events, newest first
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              events:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditEvent"
     Error:
       description: error
       content:
@@ -469,3 +832,216 @@ components:
         created_at:
           type: string
           format: date-time
+    PermissionDefinition:
+      type: object
+      properties:
+        id:
+          type: string
+          example: pipelines:run
+        group:
+          type: string
+        label:
+          type: string
+        description:
+          type: string
+        implies:
+          type: array
+          items:
+            type: string
+        admin_only:
+          type: boolean
+        sensitive:
+          type: boolean
+    CreateTokenRequest:
+      type: object
+      example:
+        name: release-bot
+        permissions:
+          - pipelines:run
+          - logs:read
+        organization_ids:
+          - 6f1c2a4e-0000-4000-8000-000000000001
+        all_projects: true
+      required:
+        - name
+        - permissions
+      properties:
+        name:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 500
+        permissions:
+          type: array
+          items:
+            type: string
+        organization_ids:
+          type: array
+          items:
+            type: string
+        project_ids:
+          type: array
+          items:
+            type: string
+        all_projects:
+          type: boolean
+          description: Also covers projects created after the token.
+        environment_ids:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+          description: Defaults to 30 days; at most one year.
+    ApiToken:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        kind:
+          type: string
+          enum:
+            - fine_grained
+            - legacy
+        status:
+          type: string
+          enum:
+            - active
+            - legacy
+            - expired
+            - revoked
+        prefix:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        organization_ids:
+          type: array
+          items:
+            type: string
+        project_ids:
+          type: array
+          items:
+            type: string
+        all_projects:
+          type: boolean
+        environment_ids:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        last_used_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        last_used_ip:
+          type: string
+        revoked_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        rotated_from:
+          type:
+            - string
+            - "null"
+    CreatedToken:
+      type: object
+      properties:
+        token:
+          type: string
+          description: The secret. Shown once.
+        prefix:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        api_token:
+          $ref: "#/components/schemas/ApiToken"
+    Session:
+      type: object
+      properties:
+        id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        ip:
+          type: string
+        user_agent:
+          type: string
+        current:
+          type: boolean
+    ServiceAccount:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        username:
+          type: string
+        description:
+          type: string
+        role:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        token_count:
+          type: integer
+        last_used_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        action:
+          type: string
+        resource_type:
+          type: string
+        resource_id:
+          type: string
+        actor_id:
+          type:
+            - string
+            - "null"
+        actor_name:
+          type: string
+        ip:
+          type: string
+        user_agent:
+          type: string
+        metadata:
+          type:
+            - object
+            - "null"

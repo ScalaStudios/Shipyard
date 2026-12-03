@@ -30,6 +30,34 @@ func TestRoutePermissionPatternsAreRegistered(t *testing.T) {
 	}
 }
 
+func TestOpenAPIOperationsAreRegistered(t *testing.T) {
+	s, _ := newDBTestServer(t)
+	doc, err := parsedOpenAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := doc.(map[string]any)["paths"].(map[string]any)
+	annotated := 0
+	for path, item := range paths {
+		for method, op := range item.(map[string]any) {
+			if method == "parameters" {
+				continue
+			}
+			req := httptest.NewRequest(strings.ToUpper(method), pathParam.ReplaceAllString(path, "x"), nil)
+			if _, got := s.mux.Handler(req); got == "" {
+				t.Errorf("documented %s %s is not registered", method, path)
+				continue
+			}
+			if _, ok := op.(map[string]any)["x-required-permission"]; ok {
+				annotated++
+			}
+		}
+	}
+	if annotated == 0 {
+		t.Error("no operation carries x-required-permission")
+	}
+}
+
 func TestFineGrainedTokenAuthorization(t *testing.T) {
 	ctx := context.Background()
 	s, id := newDBTestServer(t)
@@ -219,7 +247,9 @@ func TestServiceAccountTokens(t *testing.T) {
 	if rec.Code != 201 {
 		t.Fatalf("create service account: %d %s", rec.Code, rec.Body.String())
 	}
-	var created struct{ ServiceAccount struct{ ID, Username string } `json:"service_account"` }
+	var created struct {
+		ServiceAccount struct{ ID, Username string } `json:"service_account"`
+	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
 	rec = call(ownerTok, "POST", base+"/service-accounts/"+created.ServiceAccount.ID+"/tokens", `{"name":"ci","permissions":["pipelines:read","projects:write"],"all_projects":true}`)
 	if rec.Code != 201 {

@@ -3,6 +3,8 @@ package httpapi
 import (
 	_ "embed"
 	"net/http"
+	"regexp"
+	"strings"
 	"sync"
 
 	"gopkg.in/yaml.v3"
@@ -20,8 +22,29 @@ var (
 func parsedOpenAPI() (any, error) {
 	openapiOnce.Do(func() {
 		openapiErr = yaml.Unmarshal(openapiYAML, &openapiDoc)
+		if openapiErr == nil {
+			annotatePermissions(openapiDoc)
+		}
 	})
 	return openapiDoc, openapiErr
+}
+
+var pathParam = regexp.MustCompile(`\{[^}]+\}`)
+
+func annotatePermissions(doc any) {
+	root, _ := doc.(map[string]any)
+	paths, _ := root["paths"].(map[string]any)
+	byShape := map[string]string{}
+	for path := range paths {
+		byShape[pathParam.ReplaceAllString(path, "{}")] = path
+	}
+	for pattern, perm := range routePermissions {
+		method, path, _ := strings.Cut(pattern, " ")
+		item, _ := paths[byShape[pathParam.ReplaceAllString(path, "{}")]].(map[string]any)
+		if op, ok := item[strings.ToLower(method)].(map[string]any); ok {
+			op["x-required-permission"] = string(perm)
+		}
+	}
 }
 
 func (s *Server) handleOpenAPIYAML(w http.ResponseWriter, _ *http.Request) {
