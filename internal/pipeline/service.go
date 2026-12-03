@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -151,7 +152,7 @@ func (s *Service) GetDefinitionBySlug(ctx context.Context, projectID, slug strin
 	return d, err
 }
 
-func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, actorID, triggerType, gitRef, gitSHA string) (Run, error) {
+func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, actorID, triggerType, event, gitRef, gitSHA string) (Run, error) {
 	def, err := s.GetDefinition(ctx, projectID, pipelineID)
 	if err != nil {
 		return Run{}, err
@@ -163,6 +164,10 @@ func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, ac
 	if triggerType == "" {
 		triggerType = "manual"
 	}
+	if event == "" {
+		event = triggerType
+	}
+	event = NormalizeEvent(event)
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -186,10 +191,10 @@ func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, ac
 	err = tx.QueryRow(ctx, `
 		INSERT INTO pipeline_runs (
 			pipeline_id, project_id, organization_id, number, status, trigger_type,
-			triggered_by, git_ref, git_sha, queued_at
-		) VALUES ($1,$2,$3,$4,'queued',$5,$6,$7,$8,now())
+			triggered_by, git_ref, git_sha, event, queued_at
+		) VALUES ($1,$2,$3,$4,'queued',$5,NULLIF($6,'')::uuid,$7,$8,$9,now())
 		RETURNING id, pipeline_id, project_id, organization_id, number, status, trigger_type, git_ref, git_sha, created_at
-	`, pipelineID, projectID, orgID, number, triggerType, actorID, gitRef, gitSHA).
+	`, pipelineID, projectID, orgID, number, triggerType, actorID, gitRef, gitSHA, event).
 		Scan(&run.ID, &run.PipelineID, &run.ProjectID, &run.OrganizationID, &run.Number, &run.Status, &run.TriggerType, &run.GitRef, &run.GitSHA, &run.CreatedAt)
 	if err != nil {
 		return Run{}, err
@@ -197,7 +202,12 @@ func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, ac
 
 	for name, job := range doc.Jobs {
 		status := "queued"
-		if len(job.Needs) > 0 {
+		skipReason := ""
+		switch {
+		case !job.RunsFor(event, gitRef):
+			status = "skipped"
+			skipReason = "not run for this event or branch"
+		case len(job.Needs) > 0:
 			status = "pending"
 		}
 		needs := job.Needs
@@ -210,10 +220,12 @@ func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, ac
 		}
 		var jobID string
 		err = tx.QueryRow(ctx, `
-			INSERT INTO jobs (run_id, name, status, needs, runner_labels, queued_at)
-			VALUES ($1,$2,$3,$4,$5, CASE WHEN $3 = 'queued' THEN now() ELSE NULL END)
+			INSERT INTO jobs (run_id, name, status, needs, runner_labels, concurrency_group, error_message, queued_at, finished_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,
+			        CASE WHEN $3 = 'queued' THEN now() ELSE NULL END,
+			        CASE WHEN $3 = 'skipped' THEN now() ELSE NULL END)
 			RETURNING id
-		`, run.ID, name, status, needs, labels).Scan(&jobID)
+		`, run.ID, name, status, needs, labels, job.Concurrency, skipReason).Scan(&jobID)
 		if err != nil {
 			return Run{}, err
 		}
@@ -436,23 +448,26 @@ func (s *Service) AdvanceRunGraph(ctx context.Context, runID string) error {
 			continue
 		}
 		ready := true
-		failedDep := false
+		skipReason := ""
 		for _, need := range j.needs {
 			dep := byName[need]
 			switch dep.status {
 			case "succeeded":
-			case "failed", "canceled", "skipped":
-				failedDep = true
+			case "skipped":
+				skipReason = cmp.Or(skipReason, "dependency skipped")
+				ready = false
+			case "failed", "canceled":
+				skipReason = "dependency failed"
 				ready = false
 			default:
 				ready = false
 			}
 		}
-		if failedDep {
+		if skipReason != "" {
 			if _, err := s.pool.Exec(ctx, `
-				UPDATE jobs SET status = 'skipped', finished_at = now(), error_message = 'dependency failed'
+				UPDATE jobs SET status = 'skipped', finished_at = now(), error_message = $2
 				WHERE id = $1 AND status = 'pending'
-			`, j.id); err != nil {
+			`, j.id, skipReason); err != nil {
 				return err
 			}
 			continue

@@ -269,6 +269,7 @@ function GitHubAppPanel() {
   const [appID, setAppID] = useState("");
   const [slug, setSlug] = useState("");
   const [privateKey, setPrivateKey] = useState("");
+  const [webhookSecret, setWebhookSecret] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function refresh() {
@@ -291,7 +292,11 @@ function GitHubAppPanel() {
       if (privateKey.trim()) {
         await api.setInstanceSetting({ key: "github_app.private_key", value: privateKey, is_secret: true });
       }
+      if (webhookSecret.trim()) {
+        await api.setInstanceSetting({ key: "github_app.webhook_secret", value: webhookSecret, is_secret: true });
+      }
       setPrivateKey("");
+      setWebhookSecret("");
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to save github app");
@@ -346,6 +351,22 @@ function GitHubAppPanel() {
               placeholder={status?.has_key ? "Stored — paste a new PEM to replace it" : "-----BEGIN RSA PRIVATE KEY-----"}
               value={privateKey}
               onChange={(e) => setPrivateKey(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </FormField>
+          <FormField
+            label="Webhook secret"
+            hint={`The secret set on the app's webhook. Point the app's webhook URL at ${status?.webhook_url ?? "/api/v1/webhooks/github"} and subscribe it to push and pull request events.`}
+            htmlFor="gh-app-webhook-secret"
+          >
+            <input
+              id="gh-app-webhook-secret"
+              className={table.input}
+              type="password"
+              placeholder={status?.has_webhook_secret ? "Stored — enter a new secret to replace it" : "A long random string"}
+              value={webhookSecret}
+              onChange={(e) => setWebhookSecret(e.target.value)}
               autoComplete="off"
               spellCheck={false}
             />

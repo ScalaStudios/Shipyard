@@ -134,7 +134,7 @@ func (b *Box) GetValue(ctx context.Context, secretID string) (string, error) {
 }
 
 func (b *Box) ValuesForScope(ctx context.Context, orgID, projectID string) ([]string, error) {
-	named, err := b.NamedValuesForScope(ctx, orgID, projectID)
+	named, err := b.NamedValuesForScope(ctx, orgID, projectID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -145,13 +145,15 @@ func (b *Box) ValuesForScope(ctx context.Context, orgID, projectID string) ([]st
 	return out, nil
 }
 
-func (b *Box) NamedValuesForScope(ctx context.Context, orgID, projectID string) (map[string]string, error) {
+func (b *Box) NamedValuesForScope(ctx context.Context, orgID, projectID, environmentSlug string) (map[string]string, error) {
 	rows, err := b.pool.Query(ctx, `
-		SELECT name, ciphertext, nonce FROM secrets
-		WHERE organization_id = $1::uuid
-		  AND environment_id IS NULL
-		  AND (project_id IS NULL OR project_id = NULLIF($2,'')::uuid)
-	`, orgID, projectID)
+		SELECT s.name, s.ciphertext, s.nonce FROM secrets s
+		LEFT JOIN environments e ON e.id = s.environment_id
+		WHERE s.organization_id = $1::uuid
+		  AND (s.project_id IS NULL OR s.project_id = NULLIF($2,'')::uuid)
+		  AND (s.environment_id IS NULL OR ($3 <> '' AND e.project_id = NULLIF($2,'')::uuid AND e.slug = $3))
+		ORDER BY s.environment_id IS NOT NULL, s.project_id IS NOT NULL
+	`, orgID, projectID, environmentSlug)
 	if err != nil {
 		return nil, err
 	}

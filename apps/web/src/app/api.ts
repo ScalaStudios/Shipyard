@@ -622,6 +622,8 @@ export type GitHubAppStatus = {
   app_id: string;
   has_key: boolean;
   callback_url: string;
+  webhook_url?: string;
+  has_webhook_secret?: boolean;
 };
 
 export type InstanceSetting = {

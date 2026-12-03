@@ -34,6 +34,7 @@ type LeaseJob struct {
 	LeaseID      string            `json:"lease_id"`
 	Secrets      map[string]string `json:"secrets,omitempty"`
 	Env          map[string]string `json:"env,omitempty"`
+	Timeout      int               `json:"timeout_minutes,omitempty"`
 	Run          *LeaseRun         `json:"run,omitempty"`
 	Repo         *LeaseRepo        `json:"repo,omitempty"`
 }
@@ -41,6 +42,10 @@ type LeaseJob struct {
 type LeaseRun struct {
 	ID          string `json:"id"`
 	Number      int64  `json:"number"`
+	Event       string `json:"event"`
+	PRNumber    int    `json:"pr_number,omitempty"`
+	PRBaseSHA   string `json:"pr_base_sha,omitempty"`
+	PRTitle     string `json:"pr_title,omitempty"`
 	GitRef      string `json:"git_ref"`
 	GitSHA      string `json:"git_sha"`
 	ProjectSlug string `json:"project_slug"`
@@ -48,17 +53,19 @@ type LeaseRun struct {
 }
 
 type LeaseRepo struct {
-	CloneURL string `json:"clone_url"`
-	Username string `json:"username"`
-	Token    string `json:"token"`
+	CloneURL       string `json:"clone_url"`
+	Username       string `json:"username"`
+	Token          string `json:"token"`
+	ShareWithSteps bool   `json:"share_with_steps,omitempty"`
 }
 
 type Step struct {
-	ID       string `json:"id"`
-	Position int    `json:"position"`
-	Name     string `json:"name"`
-	Uses     string `json:"uses"`
-	Run      string `json:"run_script"`
+	ID       string         `json:"id"`
+	Position int            `json:"position"`
+	Name     string         `json:"name"`
+	Uses     string         `json:"uses"`
+	Run      string         `json:"run_script"`
+	With     map[string]any `json:"with,omitempty"`
 }
 
 type Service struct {
@@ -179,13 +186,14 @@ func (s *Service) RunnerFromToken(ctx context.Context, token string) (Runner, er
 	return r, err
 }
 
-func (s *Service) Heartbeat(ctx context.Context, runnerID string) error {
+func (s *Service) Heartbeat(ctx context.Context, runnerID string, labels []string) error {
 	_, err := s.pool.Exec(ctx, `
 		UPDATE runners
 		SET last_heartbeat_at = now(),
-		    status = CASE WHEN drained THEN 'draining' WHEN status = 'busy' THEN 'busy' ELSE 'idle' END
+		    status = CASE WHEN drained THEN 'draining' WHEN status = 'busy' THEN 'busy' ELSE 'idle' END,
+		    labels = CASE WHEN cardinality($2::text[]) > 0 THEN $2::text[] ELSE labels END
 		WHERE id = $1
-	`, runnerID)
+	`, runnerID, lowerLabels(labels))
 	return err
 }
 
@@ -255,6 +263,13 @@ func scanRunners(rows pgx.Rows) ([]Runner, error) {
 	return out, rows.Err()
 }
 
+const concurrencyBlocked = `(j.concurrency_group <> '' AND EXISTS (
+	SELECT 1 FROM jobs o JOIN pipeline_runs orun ON orun.id = o.run_id
+	WHERE orun.project_id = r.project_id AND o.concurrency_group = j.concurrency_group AND o.id <> j.id
+	  AND (o.status IN ('leased','running')
+	       OR (o.status IN ('pending','queued') AND (orun.created_at, orun.id) < (r.created_at, r.id)))
+))`
+
 func (s *Service) LeaseNextJob(ctx context.Context, runner Runner, leaseTTL time.Duration) (*LeaseJob, error) {
 	if runner.Drained {
 		return nil, nil
@@ -266,22 +281,40 @@ func (s *Service) LeaseNextJob(ctx context.Context, runner Runner, leaseTTL time
 	defer tx.Rollback(ctx)
 
 	var job LeaseJob
+	var projectID, group string
 	err = tx.QueryRow(ctx, `
-		SELECT j.id, j.run_id, j.name, j.runner_labels
+		SELECT j.id, j.run_id, j.name, j.runner_labels, r.project_id::text, j.concurrency_group
 		FROM jobs j
 		JOIN pipeline_runs r ON r.id = j.run_id
 		WHERE j.status = 'queued'
 		  AND ($1 = '' OR r.organization_id::text = $1)
 		  AND j.runner_labels <@ $2::text[]
+		  AND NOT `+concurrencyBlocked+`
 		ORDER BY j.queued_at NULLS FIRST, j.created_at
 		FOR UPDATE OF j SKIP LOCKED
 		LIMIT 1
-	`, runner.OrganizationID, lowerLabels(runner.Labels)).Scan(&job.ID, &job.RunID, &job.Name, &job.RunnerLabels)
+	`, runner.OrganizationID, lowerLabels(runner.Labels)).Scan(&job.ID, &job.RunID, &job.Name, &job.RunnerLabels, &projectID, &group)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, tx.Commit(ctx)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if group != "" {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1 || '/' || $2, 0))`, projectID, group); err != nil {
+			return nil, err
+		}
+		var blocked bool
+		if err := tx.QueryRow(ctx, `
+			SELECT `+concurrencyBlocked+`
+			FROM jobs j JOIN pipeline_runs r ON r.id = j.run_id
+			WHERE j.id = $1
+		`, job.ID).Scan(&blocked); err != nil {
+			return nil, err
+		}
+		if blocked {
+			return nil, tx.Commit(ctx)
+		}
 	}
 	selected := &job
 
@@ -322,12 +355,24 @@ func (s *Service) requireJobRunner(ctx context.Context, jobID, runnerID string) 
 	return err
 }
 
+func (s *Service) ActiveJobScope(ctx context.Context, runnerID, jobID string) (orgID, projectID, runID string, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT r.organization_id::text, r.project_id::text, r.id::text
+		FROM jobs j JOIN pipeline_runs r ON r.id = j.run_id
+		WHERE j.id::text = $1 AND j.runner_id = $2 AND j.status IN ('leased','running')
+	`, jobID, runnerID).Scan(&orgID, &projectID, &runID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = identity.ErrForbidden
+	}
+	return orgID, projectID, runID, err
+}
+
 func (s *Service) GetJobSteps(ctx context.Context, runnerID, jobID string) ([]Step, error) {
 	if err := s.requireJobRunner(ctx, jobID, runnerID); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, position, name, uses, run_script
+		SELECT id, position, name, uses, run_script, with_args
 		FROM job_steps WHERE job_id = $1 ORDER BY position
 	`, jobID)
 	if err != nil {
@@ -337,7 +382,7 @@ func (s *Service) GetJobSteps(ctx context.Context, runnerID, jobID string) ([]St
 	var out []Step
 	for rows.Next() {
 		var st Step
-		if err := rows.Scan(&st.ID, &st.Position, &st.Name, &st.Uses, &st.Run); err != nil {
+		if err := rows.Scan(&st.ID, &st.Position, &st.Name, &st.Uses, &st.Run, &st.With); err != nil {
 			return nil, err
 		}
 		out = append(out, st)
@@ -457,15 +502,15 @@ func (s *Service) AppendLog(ctx context.Context, runnerID, jobID, stepID, stream
 	return tx.Commit(ctx)
 }
 
-func (s *Service) ListLogs(ctx context.Context, projectID, jobID string, afterSeq int64) ([]map[string]any, error) {
+func (s *Service) ListLogs(ctx context.Context, projectID, jobID string, afterSeq int64, limit int) ([]map[string]any, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT l.seq, l.stream, l.line, l.created_at
 		FROM job_logs l
 		JOIN jobs j ON j.id = l.job_id
 		JOIN pipeline_runs r ON r.id = j.run_id
 		WHERE l.job_id::text = $1 AND r.project_id = $2 AND l.seq > $3
-		ORDER BY l.seq ASC LIMIT 1000
-	`, jobID, projectID, afterSeq)
+		ORDER BY l.seq ASC LIMIT $4
+	`, jobID, projectID, afterSeq, limit)
 	if err != nil {
 		return nil, err
 	}

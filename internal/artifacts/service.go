@@ -59,7 +59,7 @@ func (s *Service) Put(ctx context.Context, orgID, projectID, actorID, name, cont
 	err = s.pool.QueryRow(ctx, `
 		INSERT INTO artifacts (
 			project_id, organization_id, job_id, run_id, name, digest, size_bytes, content_type, created_by
-		) VALUES ($1,$2,NULLIF($3,'')::uuid,NULLIF($4,'')::uuid,$5,$6,$7,$8,$9)
+		) VALUES ($1,$2,NULLIF($3,'')::uuid,NULLIF($4,'')::uuid,$5,$6,$7,$8,NULLIF($9,'')::uuid)
 		RETURNING id, project_id, organization_id, COALESCE(job_id::text,''), COALESCE(run_id::text,''),
 		          name, digest, size_bytes, content_type, created_at
 	`, projectID, orgID, jobID, runID, name, info.Digest, info.Size, contentType, actorID).

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
@@ -55,7 +56,7 @@ func (s *Server) handleCreateSCMConnection(w http.ResponseWriter, r *http.Reques
 	}
 	var req scmConnectionRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	conn, err := s.scm.Create(r.Context(), scm.CreateInput{
@@ -154,31 +155,38 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	connectionID := r.URL.Query().Get("connection_id")
 	projectID := r.URL.Query().Get("project_id")
 
-	conn, connErr := s.scm.FindForWebhook(r.Context(), provider, projectID, connectionID)
-	secret := ""
-	if connErr == nil {
-		secret = conn.WebhookSecret
-		provider = conn.Provider
-		projectID = conn.ProjectID
-	}
-	if secret == "" {
-		secret = s.webhookSecret(r.Context())
-	}
-	if secret == "" {
-		secret = os.Getenv("SHIPYARD_WEBHOOK_SECRET")
-	}
-	if connErr == nil && secret == "" {
-		writeError(w, http.StatusUnauthorized, "webhook secret not configured for this connection")
-		return
-	}
-	if secret != "" && !scm.VerifyRequest(provider, secret, r.Header, body) {
-		writeError(w, http.StatusUnauthorized, "invalid signature")
-		return
-	}
-
 	eventType := scm.EventTypeFromHeaders(provider, r.Header)
 	deliveryID := scm.DeliveryIDFromHeaders(r.Header)
 	parsed := scm.ParseEvent(provider, eventType, body)
+
+	conn, connErr := s.scm.FindForWebhook(r.Context(), provider, projectID, connectionID, parsed.RepoOwner, parsed.RepoName)
+	secrets := []string{}
+	if connErr == nil {
+		secrets = append(secrets, conn.WebhookSecret)
+		if conn.InstallationID != "" {
+			secrets = append(secrets, s.settings.Values(r.Context())[keyGitHubAppWebhookSecret])
+		}
+		provider = conn.Provider
+		projectID = conn.ProjectID
+	}
+	secrets = slices.DeleteFunc(secrets, func(v string) bool { return v == "" })
+	if len(secrets) == 0 {
+		if fallback := s.webhookSecret(r.Context()); fallback != "" {
+			secrets = append(secrets, fallback)
+		} else if env := os.Getenv("SHIPYARD_WEBHOOK_SECRET"); env != "" {
+			secrets = append(secrets, env)
+		}
+	}
+	if connErr == nil && len(secrets) == 0 {
+		writeError(w, http.StatusUnauthorized, "webhook secret not configured for this connection")
+		return
+	}
+	if len(secrets) > 0 && !slices.ContainsFunc(secrets, func(secret string) bool {
+		return scm.VerifyRequest(provider, secret, r.Header, body)
+	}) {
+		writeError(w, http.StatusUnauthorized, "invalid signature")
+		return
+	}
 
 	summary := parsed.EventType
 	if parsed.Title != "" {
@@ -238,7 +246,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 				status = "failed"
 				errMsg = "no actor for webhook run"
 			} else {
-				run, serr := s.pipelines.StartRun(r.Context(), conn.OrganizationID, conn.ProjectID, pipelineID, actor, "webhook", parsed.GitRef, parsed.GitSHA)
+				run, serr := s.pipelines.StartRun(r.Context(), conn.OrganizationID, conn.ProjectID, pipelineID, actor, "webhook", parsed.EventType, parsed.GitRef, parsed.GitSHA)
 				if serr != nil {
 					status = "failed"
 					errMsg = serr.Error()
@@ -249,6 +257,9 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 					public := s.publicURL(r.Context())
 					runURL := fmt.Sprintf("%s/pipelines/runs/%s", public, run.ID)
 					_ = s.scm.AttachRunSCM(r.Context(), run.ID, conn.ID, parsed.PRNumber, "", runURL)
+					if parsed.PRNumber > 0 {
+						_ = s.scm.SetRunPRContext(r.Context(), run.ID, parsed.PRBaseSHA, parsed.Title)
+					}
 					_ = scm.PostCommitStatus(r.Context(), scm.StatusInput{
 						Connection: conn, GitSHA: parsed.GitSHA, State: "pending", TargetURL: runURL,
 						Description: fmt.Sprintf("Run #%d started", run.Number),

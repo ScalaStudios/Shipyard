@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	keyGitHubAppID      = "github_app.app_id"
-	keyGitHubAppSlug    = "github_app.slug"
-	keyGitHubAppKey     = "github_app.private_key"
-	keyGitHubAppAPIBase = "github_app.api_base_url"
+	keyGitHubAppID            = "github_app.app_id"
+	keyGitHubAppSlug          = "github_app.slug"
+	keyGitHubAppKey           = "github_app.private_key"
+	keyGitHubAppAPIBase       = "github_app.api_base_url"
+	keyGitHubAppWebhookSecret = "github_app.webhook_secret"
 )
 
 func (s *Server) githubAppConfig(ctx context.Context) githubapp.Config {
@@ -48,11 +49,13 @@ func (e errNotConfigured) Error() string { return string(e) }
 func (s *Server) handleGitHubAppStatus(w http.ResponseWriter, r *http.Request) {
 	cfg := s.githubAppConfig(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"configured":   cfg.Ready(),
-		"slug":         cfg.Slug,
-		"app_id":       cfg.AppID,
-		"has_key":      strings.TrimSpace(cfg.PrivateKeyPEM) != "",
-		"callback_url": s.apiURL(r.Context()) + "/api/v1/forge/github-app/callback",
+		"configured":         cfg.Ready(),
+		"slug":               cfg.Slug,
+		"app_id":             cfg.AppID,
+		"has_key":            strings.TrimSpace(cfg.PrivateKeyPEM) != "",
+		"callback_url":       s.apiURL(r.Context()) + "/api/v1/forge/github-app/callback",
+		"webhook_url":        s.apiURL(r.Context()) + "/api/v1/webhooks/github",
+		"has_webhook_secret": strings.TrimSpace(s.settings.Values(r.Context())[keyGitHubAppWebhookSecret]) != "",
 	})
 }
 
@@ -104,7 +107,7 @@ func (s *Server) handleGitHubAppLink(w http.ResponseWriter, r *http.Request) {
 	}
 	var req linkInstallRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	installationID := strings.TrimSpace(req.InstallationID)

@@ -1,0 +1,2 @@
+ALTER TABLE pipeline_runs ADD COLUMN IF NOT EXISTS scm_pr_base_sha TEXT NOT NULL DEFAULT '';
+ALTER TABLE pipeline_runs ADD COLUMN IF NOT EXISTS scm_pr_title TEXT NOT NULL DEFAULT '';

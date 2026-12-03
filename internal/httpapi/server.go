@@ -182,6 +182,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/runner/jobs/{jobID}/logs", s.requireRunner(s.handleRunnerAppendLog))
 	s.mux.HandleFunc("POST /api/v1/runner/steps/{stepID}/status", s.requireRunner(s.handleRunnerStepStatus))
 	s.mux.HandleFunc("GET /api/v1/runner/jobs/{jobID}/steps", s.requireRunner(s.handleRunnerJobSteps))
+	s.mux.HandleFunc("POST /api/v1/runner/jobs/{jobID}/artifacts", s.requireRunner(s.handleRunnerUploadArtifact))
 
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/projects/{projectID}/artifacts", s.requireAuth(s.handleListArtifacts))
 	s.mux.HandleFunc("POST /api/v1/orgs/{orgID}/projects/{projectID}/artifacts", s.requireAuth(s.handleUploadArtifact))
@@ -294,6 +295,7 @@ func (s *Server) background() {
 					_ = s.pipelines.AdvanceRunGraph(ctx, id)
 				}
 			}
+			s.fireSchedules(ctx, time.Now())
 			changed, _ := s.releases.SyncDeploymentStatuses(ctx)
 			for _, c := range changed {
 				s.fanoutNotify(ctx, c.OrganizationID, c.ProjectID, "deployment."+c.Status, fmt.Sprintf("Deployment %s", c.Status), "", "/deployments", 0, c.Status, "", "", "")

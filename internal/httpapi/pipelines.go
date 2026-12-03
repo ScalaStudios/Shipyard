@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"time"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/orgs"
@@ -40,7 +41,7 @@ func (s *Server) handleUpsertPipeline(w http.ResponseWriter, r *http.Request) {
 	}
 	var req pipelineRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	def, err := s.pipelines.UpsertDefinition(r.Context(), project.ID, currentUser(r).ID, req.Slug, req.YAML)
@@ -63,7 +64,7 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var req startRunRequest
 	_ = decodeJSON(r, &req)
-	run, err := s.pipelines.StartRun(r.Context(), org.ID, project.ID, r.PathValue("pipelineID"), currentUser(r).ID, "manual", req.GitRef, req.GitSHA)
+	run, err := s.pipelines.StartRun(r.Context(), org.ID, project.ID, r.PathValue("pipelineID"), currentUser(r).ID, "manual", "", req.GitRef, req.GitSHA)
 	if err != nil {
 		mapIdentityError(w, err)
 		return
@@ -187,15 +188,34 @@ func (s *Server) handleJobLogs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	logs, err := s.runners.ListLogs(r.Context(), project.ID, r.PathValue("jobID"), queryInt64(r, "after", 0))
+	after := queryInt64(r, "after", 0)
+	logs, err := s.runners.ListLogs(r.Context(), project.ID, r.PathValue("jobID"), after, jobLogPageSize+1)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	hasMore := len(logs) > jobLogPageSize
+	logs = logs[:min(len(logs), jobLogPageSize)]
+	if len(logs) > 0 {
+		after = logs[len(logs)-1]["seq"].(int64)
+	}
+	if r.URL.Query().Get("ansi") == "strip" {
+		for _, l := range logs {
+			l["line"] = stripANSI(l["line"].(string))
+		}
+	}
 	if logs == nil {
 		logs = []map[string]any{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"logs": logs})
+	writeJSON(w, http.StatusOK, map[string]any{"logs": logs, "next_after": after, "has_more": hasMore})
+}
+
+const jobLogPageSize = 1000
+
+var ansiSequence = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]|[\x00-\x08\x0b-\x1f\x7f]`)
+
+func stripANSI(line string) string {
+	return ansiSequence.ReplaceAllString(line, "")
 }
 
 func (s *Server) handleListRunners(w http.ResponseWriter, r *http.Request) {

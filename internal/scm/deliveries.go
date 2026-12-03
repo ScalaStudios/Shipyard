@@ -89,6 +89,11 @@ func (s *Service) ListDeliveries(ctx context.Context, projectID string, limit in
 	return out, rows.Err()
 }
 
+func (s *Service) SetRunPRContext(ctx context.Context, runID, baseSHA, title string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE pipeline_runs SET scm_pr_base_sha = $2, scm_pr_title = $3 WHERE id = $1`, runID, baseSHA, title)
+	return err
+}
+
 func (s *Service) AttachRunSCM(ctx context.Context, runID, connectionID string, prNumber int, commentID, targetURL string) error {
 	_, err := s.pool.Exec(ctx, `
 		UPDATE pipeline_runs

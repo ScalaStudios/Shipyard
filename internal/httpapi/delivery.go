@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/artifacts"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/audit"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/packages"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/registry"
@@ -65,6 +67,29 @@ func (s *Server) handleUploadArtifact(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"artifact": a})
 }
 
+func (s *Server) handleRunnerUploadArtifact(w http.ResponseWriter, r *http.Request) {
+	jobID := r.PathValue("jobID")
+	orgID, projectID, runID, err := s.runners.ActiveJobScope(r.Context(), currentRunner(r).ID, jobID)
+	if err != nil {
+		mapIdentityError(w, err)
+		return
+	}
+	size, err := strconv.ParseInt(r.Header.Get("Content-Length"), 10, 64)
+	if err != nil {
+		size = -1
+	}
+	a, err := s.artifacts.Put(r.Context(), orgID, projectID, "", r.URL.Query().Get("name"), r.Header.Get("Content-Type"), jobID, runID, r.Body, size)
+	if errors.Is(err, identity.ErrConflict) {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "unchanged"})
+		return
+	}
+	if err != nil {
+		mapIdentityError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"artifact": a})
+}
+
 func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) {
 	_, project, ok := s.projectAccess(w, r, rbac.PermProjectRead)
 	if !ok {
@@ -113,7 +138,7 @@ func (s *Server) handleCreateEnvironment(w http.ResponseWriter, r *http.Request)
 	}
 	var req envRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	env, err := s.releases.CreateEnvironment(r.Context(), project.ID, req.Slug, req.Name, req.DeployPipelineSlug)
@@ -155,7 +180,7 @@ func (s *Server) handleCreateRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	var req releaseRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	rel, err := s.releases.CreateRelease(r.Context(), org.ID, project.ID, currentUser(r).ID, req.Version, req.Title, req.Notes, req.RunID, req.ArtifactIDs)
@@ -194,7 +219,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 	}
 	var req deploymentRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	dep, slug, err := s.releases.CreateDeployment(r.Context(), project.ID, req.EnvironmentID, req.ReleaseID, currentUser(r).ID)
@@ -211,7 +236,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "environment deploy pipeline not found")
 		return
 	}
-	run, err := s.pipelines.StartRun(r.Context(), org.ID, project.ID, def.ID, currentUser(r).ID, "deployment", "", "")
+	run, err := s.pipelines.StartRun(r.Context(), org.ID, project.ID, def.ID, currentUser(r).ID, "deployment", "", "", "")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
@@ -270,7 +295,7 @@ func (s *Server) handleCreatePackageRepo(w http.ResponseWriter, r *http.Request)
 	}
 	var req packageRepoRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	repo, err := s.packages.CreateRepository(r.Context(), project.ID, req.Name, req.Format)
@@ -291,7 +316,7 @@ func (s *Server) handleUpdatePackageRepo(w http.ResponseWriter, r *http.Request)
 		AllowedPackages *[]string `json:"allowed_packages"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	repo, err := s.packages.GetRepository(r.Context(), project.ID, r.PathValue("repoID"))

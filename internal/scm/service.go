@@ -191,7 +191,7 @@ func (s *Service) GetByID(ctx context.Context, id string) (Connection, error) {
 	return c, s.openConnection(&c)
 }
 
-func (s *Service) FindForWebhook(ctx context.Context, provider, projectID, connectionID string) (Connection, error) {
+func (s *Service) FindForWebhook(ctx context.Context, provider, projectID, connectionID, repoOwner, repoName string) (Connection, error) {
 	if connectionID != "" {
 		return s.GetByID(ctx, connectionID)
 	}
@@ -199,8 +199,9 @@ func (s *Service) FindForWebhook(ctx context.Context, provider, projectID, conne
 	rows, err := s.pool.Query(ctx, `
 		SELECT id FROM scm_connections
 		WHERE enabled AND provider = $1 AND ($2 = '' OR project_id::text = $2)
+		  AND ($3 = '' OR (lower(repo_owner) = lower($3) AND lower(repo_name) = lower($4)))
 		ORDER BY created_at ASC LIMIT 2
-	`, provider, projectID)
+	`, provider, projectID, repoOwner, repoName)
 	if err != nil {
 		return Connection{}, err
 	}
