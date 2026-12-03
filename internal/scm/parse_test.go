@@ -53,3 +53,15 @@ func TestVerifyGitLabToken(t *testing.T) {
 		t.Fatal("expected gitlab token fail")
 	}
 }
+
+func TestParseGitHubPullRequestContext(t *testing.T) {
+	pr := `"pull_request":{"number":7,"title":"ci: port to shipyard","head":{"ref":"ci/shipyard","sha":"abc"},"base":{"sha":"base123"}}`
+	edited := ParseEvent("github", "pull_request", []byte(`{"action":"edited","changes":{"title":{"from":"wip"}},`+pr+`}`))
+	if !edited.ShouldBuild || edited.PRBaseSHA != "base123" || edited.Title != "ci: port to shipyard" || edited.PRNumber != 7 {
+		t.Fatalf("title edit: %+v", edited)
+	}
+	bodyEdit := ParseEvent("github", "pull_request", []byte(`{"action":"edited","changes":{"body":{"from":""}},`+pr+`}`))
+	if bodyEdit.ShouldBuild {
+		t.Fatal("body-only edit should not build")
+	}
+}

@@ -19,6 +19,7 @@ type ParsedEvent struct {
 	GitRef       string
 	GitSHA       string
 	PRNumber     int
+	PRBaseSHA    string
 	RepoOwner    string
 	RepoName     string
 	Title        string
@@ -165,8 +166,12 @@ func parseGitHubFamily(out ParsedEvent, raw map[string]any, eventType string) Pa
 			out.GitSHA = stringField(head, "sha")
 		}
 		out.Title = stringField(pr, "title")
+		out.PRBaseSHA = stringField(pr, "base", "sha")
 		action := out.Action
-		out.ShouldBuild = action == "" || action == "opened" || action == "synchronize" || action == "synchronized" || action == "reopened"
+		changes, _ := raw["changes"].(map[string]any)
+		_, titleChanged := changes["title"]
+		out.ShouldBuild = action == "" || action == "opened" || action == "synchronize" || action == "synchronized" || action == "reopened" ||
+			(action == "edited" && titleChanged)
 		if action == "closed" || action == "labeled" || action == "unlabeled" || action == "assigned" {
 			out.ShouldBuild = false
 			out.IgnoreReason = "pull_request action " + action
