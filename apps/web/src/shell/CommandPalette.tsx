@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { Folder, Search } from "lucide-react";
+import { Icon, type IconName } from "@shipyard/ui";
+import { useTheme } from "../app/theme";
 import { useWorkspace } from "../app/context/WorkspaceContext";
 import { NAV_ITEMS } from "./nav";
 import styles from "./CommandPalette.module.css";
 
-type Command = { id: string; label: string; hint: string; group: string; icon: typeof Folder; run: () => void };
+type Command = { id: string; label: string; hint: string; group: string; icon: IconName; run: () => void };
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const { user, projects, setProjectID } = useWorkspace();
+  const { setTheme } = useTheme();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -41,14 +43,22 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         label: p.name,
         hint: p.slug,
         group: "Switch project",
-        icon: Folder,
+        icon: "projects" as const,
         run: () => {
           setProjectID(p.id);
-          navigate("/");
+          navigate("/pipelines");
         },
       })),
+      ...(["dark", "light", "system"] as const).map((mode) => ({
+        id: `theme-${mode}`,
+        label: `Use ${mode} theme`,
+        hint: "Appearance",
+        group: "Preferences",
+        icon: (mode === "dark" ? "moon" : mode === "light" ? "sun" : "monitor") as IconName,
+        run: () => setTheme(mode),
+      })),
     ],
-    [navigate, projects, setProjectID, user.is_admin],
+    [navigate, projects, setProjectID, setTheme, user.is_admin],
   );
 
   const needle = query.trim().toLowerCase();
@@ -90,7 +100,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       }}
     >
       <div className={styles.field}>
-        <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+        <Icon name="search" />
         <input
           className={styles.input}
           value={query}
@@ -112,7 +122,6 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       <ul id="command-results" className={styles.list} role="listbox">
         {results.length === 0 ? <li className={styles.empty}>No pages or projects match “{query}”.</li> : null}
         {results.map((command, index) => {
-          const Icon = command.icon;
           const first = index === 0 || results[index - 1].group !== command.group;
           return (
             <li key={command.id} role="presentation">
@@ -125,7 +134,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 onMouseMove={() => setActive(index)}
                 onClick={() => choose(command)}
               >
-                <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                <Icon name={command.icon} />
                 <span className={styles.label}>{command.label}</span>
                 <span className={styles.hint}>{command.hint}</span>
               </div>

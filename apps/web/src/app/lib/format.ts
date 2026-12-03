@@ -108,3 +108,47 @@ jobs:
       - name: echo
         run: echo hello from shipyard
 `;
+
+export function formatDate(value?: string | null): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+export function timeUntil(value?: string | null, now = Date.now()): string {
+  if (!value) return "Never";
+  const t = new Date(value).getTime();
+  if (Number.isNaN(t)) return value;
+  const days = Math.round((t - now) / 86400000);
+  if (t <= now) return `Expired ${formatDate(value)}`;
+  if (days < 1) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days < 60) return `In ${days} days`;
+  return formatDate(value);
+}
+
+export function describeAgent(ua: string): string {
+  if (!ua) return "Unknown client";
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /Firefox\//.test(ua)
+      ? "Firefox"
+      : /Chrome\//.test(ua)
+        ? "Chrome"
+        : /Safari\//.test(ua)
+          ? "Safari"
+          : ua.split(/[ /]/)[0];
+  const os = /Windows/.test(ua)
+    ? "Windows"
+    : /iPhone|iPad/.test(ua)
+      ? "iOS"
+      : /Mac OS X/.test(ua)
+        ? "macOS"
+        : /Android/.test(ua)
+          ? "Android"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "";
+  return os ? `${browser} on ${os}` : browser;
+}

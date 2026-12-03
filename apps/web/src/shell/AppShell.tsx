@@ -1,32 +1,35 @@
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
-import { LogOut, Menu, Search } from "lucide-react";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Icon, Menu, type MenuItem } from "@shipyard/ui";
 import { Avatar } from "../app/components/Avatar";
 import { NotificationBell } from "../app/components/NotificationBell";
 import { useWorkspace } from "../app/context/WorkspaceContext";
+import { useTheme, type Theme } from "../app/theme";
 import { CommandPalette } from "./CommandPalette";
 import { NAV_GROUPS } from "./nav";
 import { buildPathSegments } from "./path";
 import styles from "./AppShell.module.css";
 
-export function AppShell({
-  children,
-  themeToggle,
-  onLogout,
-}: {
-  children: ReactNode;
-  themeToggle: ReactNode;
-  onLogout: () => void;
-}) {
+const COLLAPSE_KEY = "shipyard.sidebarCollapsed";
+
+function readCollapsed() {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function AppShell({ children, onLogout }: { children: ReactNode; onLogout: () => void }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const { theme, setTheme } = useTheme();
   const { user, orgs, projects, org, project, loading, setOrgID, setProjectID, error, clearError } = useWorkspace();
-  const segments = buildPathSegments({
-    orgSlug: org?.slug,
-    pathname: location.pathname,
-  });
+  const segments = buildPathSegments({ orgSlug: org?.slug, pathname: location.pathname });
   const displayName = user.display_name || user.username;
 
   useEffect(() => {
@@ -35,10 +38,21 @@ export function AppShell({
   }, [location.pathname]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0");
+    } catch {
+      return;
+    }
+  }, [collapsed]);
+
+  useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen((open) => !open);
+      } else if ((event.metaKey || event.ctrlKey) && event.key === "\\") {
+        event.preventDefault();
+        setCollapsed((value) => !value);
       } else if (event.key === "Escape") {
         setDrawerOpen(false);
       }
@@ -47,134 +61,188 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const themeItem = (value: Theme, label: string, icon: "moon" | "sun" | "monitor"): MenuItem => ({
+    id: `theme-${value}`,
+    label,
+    icon: <Icon name={icon} />,
+    checked: theme === value,
+    onSelect: () => setTheme(value),
+  });
+
+  const accountItems: MenuItem[] = [
+    { type: "label", id: "who", label: `@${user.username}` },
+    { id: "settings", label: "Settings", icon: <Icon name="settings" />, onSelect: () => navigate("/account") },
+    { id: "tokens", label: "Access tokens", icon: <Icon name="tokens" />, onSelect: () => navigate("/account/tokens") },
+    { type: "separator", id: "s1" },
+    { type: "label", id: "theme", label: "Theme" },
+    themeItem("system", "System", "monitor"),
+    themeItem("dark", "Dark", "moon"),
+    themeItem("light", "Light", "sun"),
+    { type: "separator", id: "s2" },
+    { id: "logout", label: "Sign out", icon: <Icon name="logout" />, onSelect: onLogout },
+  ];
+
+  const orgItems: MenuItem[] = [
+    { type: "label", id: "orgs", label: "Organizations" },
+    ...orgs.map((o) => ({ id: o.id, label: o.name, checked: o.id === org?.id, onSelect: () => setOrgID(o.id) })),
+    { type: "separator", id: "s" },
+    { id: "new", label: "New organization", icon: <Icon name="add" />, onSelect: () => navigate("/projects") },
+  ];
+
+  const projectItems: MenuItem[] = [
+    { id: "all", label: "All projects", checked: !project, onSelect: () => setProjectID("") },
+    { type: "separator", id: "s" },
+    ...projects.map((p) => ({ id: p.id, label: p.name, hint: p.slug, checked: p.id === project?.id, onSelect: () => setProjectID(p.id) })),
+  ];
+
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-collapsed={collapsed || undefined}>
       <aside className={styles.sidebar} data-open={drawerOpen || undefined} aria-label="Sidebar">
         <div className={styles.sideHead}>
-          <img className={styles.mark} src="/shipyard-mark.svg" width={32} height={32} alt="" />
-          <div className={styles.sideBrand}>
-            <strong className={styles.brandName}>Shipyard</strong>
-            {loading ? null : orgs.length === 0 ? (
-              <Link className={styles.orgLink} to="/projects">
-                Create organization
-              </Link>
-            ) : (
-              <label className={styles.orgLabel}>
-                <span className={styles.srOnly}>Organization</span>
-                <select className={styles.orgSelect} value={org?.id ?? ""} onChange={(e) => setOrgID(e.target.value)}>
-                  {orgs.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
+          {loading ? null : orgs.length === 0 ? (
+            <Link className={styles.orgButton} to="/projects">
+              <img className={styles.mark} src="/shipyard-mark.svg" width={24} height={24} alt="" />
+              <span className={styles.orgName}>Create organization</span>
+            </Link>
+          ) : (
+            <Menu
+              label="Switch organization"
+              triggerClassName={styles.orgButton}
+              items={orgItems}
+              trigger={
+                <>
+                  <img className={styles.mark} src="/shipyard-mark.svg" width={24} height={24} alt="" />
+                  <span className={styles.orgName}>{org?.name ?? "Shipyard"}</span>
+                  <span className={styles.collapsible}>
+                    <Icon name="chevronDown" size={14} />
+                  </span>
+                </>
+              }
+            />
+          )}
         </div>
 
-        <button type="button" className={styles.search} onClick={() => setPaletteOpen(true)}>
-          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
-          <span>Search</span>
-          <kbd className={styles.kbd}>⌘K</kbd>
+        <button type="button" className={styles.search} onClick={() => setPaletteOpen(true)} aria-label="Search" title="Search (Ctrl K)">
+          <Icon name="search" />
+          <span className={styles.collapsible}>Search</span>
+          <kbd className={styles.kbd}>Ctrl K</kbd>
         </button>
 
         <nav className={styles.nav} aria-label="Primary">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.id} className={styles.group}>
-              {group.label ? <div className={styles.groupLabel}>{group.label}</div> : null}
-              {group.items.filter((item) => !item.adminOnly || user.is_admin).map((item) => {
-                const Icon = item.icon;
-                return (
+          {NAV_GROUPS.map((group) => {
+            const items = group.items.filter((item) => !item.adminOnly || user.is_admin);
+            if (items.length === 0) return null;
+            return (
+              <div key={group.id} className={styles.group}>
+                <div className={styles.groupLabel}>{group.label}</div>
+                {items.map((item) => (
                   <NavLink
                     key={item.id}
                     to={item.to}
                     end={item.to === "/"}
+                    title={collapsed ? item.label : undefined}
                     className={({ isActive }) => (isActive ? styles.navActive : styles.navItem)}
                   >
-                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-                    <span>{item.label}</span>
+                    {({ isActive }) => (
+                      <>
+                        <Icon name={item.icon} variant={isActive ? "Bold" : "Linear"} />
+                        <span className={styles.collapsible}>{item.label}</span>
+                      </>
+                    )}
                   </NavLink>
-                );
-              })}
-            </div>
-          ))}
+                ))}
+              </div>
+            );
+          })}
         </nav>
 
         <div className={styles.sideFoot}>
-          <a className={styles.footLink} href="/api/docs" target="_blank" rel="noreferrer">
-            API reference
-          </a>
+          <Menu
+            label="Account"
+            placement={collapsed ? "right-end" : "top-start"}
+            triggerClassName={styles.account}
+            items={accountItems}
+            trigger={
+              <>
+                <Avatar name={displayName} userID={user.id} size="sm" />
+                <span className={styles.accountText}>
+                  <span className={styles.accountName}>{displayName}</span>
+                  <span className={styles.accountMeta}>{user.is_admin ? "Instance admin" : `@${user.username}`}</span>
+                </span>
+              </>
+            }
+          />
+          <button
+            type="button"
+            className={styles.collapseButton}
+            onClick={() => setCollapsed((value) => !value)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-pressed={collapsed}
+            title={collapsed ? "Expand sidebar (Ctrl \\)" : "Collapse sidebar (Ctrl \\)"}
+          >
+            <Icon name="sidebar" />
+          </button>
         </div>
       </aside>
 
-      {drawerOpen ? (
-        <button type="button" className={styles.scrim} aria-label="Close navigation" onClick={() => setDrawerOpen(false)} />
-      ) : null}
+      {drawerOpen ? <button type="button" className={styles.scrim} aria-label="Close navigation" onClick={() => setDrawerOpen(false)} /> : null}
 
       <div className={styles.main}>
         <header className={styles.topbar}>
           <button
             type="button"
-            className={styles.iconButton}
+            className={styles.menuButton}
             aria-label="Open navigation"
             aria-expanded={drawerOpen}
             onClick={() => setDrawerOpen(true)}
           >
-            <Menu size={16} strokeWidth={1.75} />
+            <Icon name="menu" />
           </button>
 
-          <nav className={styles.path} aria-label="Location">
-            {segments.map((segment, index) => (
-              <span key={`${segment.label}-${index}`} className={styles.pathChunk}>
-                {segment.to && index < segments.length - 1 ? (
-                  <Link to={segment.to} className={styles.pathLink}>
-                    {segment.label}
-                  </Link>
-                ) : (
-                  <span className={styles.pathCurrent} aria-current="page">
-                    {segment.label}
-                  </span>
-                )}
-                {index < segments.length - 1 ? <span className={styles.pathSep}>/</span> : null}
-              </span>
-            ))}
+          <nav className={styles.path} aria-label="Breadcrumb">
+            <ol>
+              {segments.map((segment, index) => (
+                <li key={`${segment.label}-${index}`}>
+                  {segment.to && index < segments.length - 1 ? (
+                    <Link to={segment.to}>{segment.label}</Link>
+                  ) : (
+                    <span aria-current="page">{segment.label}</span>
+                  )}
+                </li>
+              ))}
+            </ol>
           </nav>
 
           <div className={styles.actions}>
             {!loading && orgs.length > 0 && projects.length === 0 ? (
               <Link className={styles.contextCta} to="/projects/import">
-                Import from forge
+                Import repositories
               </Link>
             ) : null}
             {projects.length > 0 ? (
-              <label className={styles.contextLabel}>
-                <span className={styles.srOnly}>Project</span>
-                <select className={styles.select} value={project?.id ?? ""} onChange={(e) => setProjectID(e.target.value)}>
-                  <option value="">Select project</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Menu
+                label="Filter by project"
+                placement="bottom-end"
+                width={280}
+                triggerClassName={styles.projectButton}
+                items={projectItems}
+                trigger={
+                  <>
+                    <Icon name="projects" />
+                    <span className={styles.projectName}>{project?.name ?? "All projects"}</span>
+                    <Icon name="chevronDown" size={14} />
+                  </>
+                }
+              />
             ) : null}
             <NotificationBell />
-            <div className={styles.themeToggle}>{themeToggle}</div>
-            <Link className={styles.account} to="/account" title="My settings">
-              <Avatar name={displayName} userID={user.id} size="sm" />
-              <span className={styles.accountName}>{displayName}</span>
-            </Link>
-            <button type="button" className={styles.iconButton} onClick={onLogout} aria-label="Sign out" title="Sign out">
-              <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
-            </button>
           </div>
         </header>
 
-        <main className={styles.content}>
+        <main className={styles.content} id="main">
           {error ? (
             <div className={styles.banner} role="alert">
+              <Icon name="danger" />
               <span>{error}</span>
               <button type="button" className={styles.bannerDismiss} onClick={clearError}>
                 Dismiss

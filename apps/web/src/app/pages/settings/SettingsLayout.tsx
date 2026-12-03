@@ -1,24 +1,22 @@
 import { NavLink, Outlet } from "react-router-dom";
+import { Icon, type IconName } from "@shipyard/ui";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { usePageTitle } from "../../lib/usePageTitle";
 import styles from "./SettingsLayout.module.css";
 
-type SettingsLink = { to: string; label: string; end?: boolean };
+type SettingsLink = { to: string; label: string; icon: IconName; end?: boolean };
 
-function SettingsShell({ title, links }: { title: string; links: SettingsLink[] }) {
+function SettingsShell({ title, heading, links }: { title: string; heading: string; links: SettingsLink[] }) {
   usePageTitle(title);
 
   return (
-    <div>
-      <nav className={styles.tabs} aria-label={title}>
+    <div className={styles.layout}>
+      <nav className={styles.nav} aria-label={heading}>
+        <div className={styles.heading}>{heading}</div>
         {links.map((link) => (
-          <NavLink
-            key={link.to}
-            to={link.to}
-            end={link.end}
-            className={({ isActive }) => (isActive ? styles.tabActive : styles.tab)}
-          >
-            {link.label}
+          <NavLink key={link.to} to={link.to} end={link.end} className={({ isActive }) => (isActive ? styles.linkActive : styles.link)}>
+            <Icon name={link.icon} />
+            <span>{link.label}</span>
           </NavLink>
         ))}
       </nav>
@@ -30,7 +28,19 @@ function SettingsShell({ title, links }: { title: string; links: SettingsLink[] 
 }
 
 export function AccountLayout() {
-  return <SettingsShell title="My settings" links={[{ to: "/account", end: true, label: "Profile" }]} />;
+  return (
+    <SettingsShell
+      title="Settings"
+      heading="Personal settings"
+      links={[
+        { to: "/account", end: true, label: "General", icon: "user" },
+        { to: "/account/appearance", label: "Appearance", icon: "monitor" },
+        { to: "/account/sessions", label: "Sessions", icon: "lock" },
+        { to: "/account/tokens", label: "Access tokens", icon: "tokens" },
+        { to: "/account/activity", label: "Activity", icon: "activity" },
+      ]}
+    />
+  );
 }
 
 export function OrganizationLayout() {
@@ -39,12 +49,15 @@ export function OrganizationLayout() {
   return (
     <SettingsShell
       title={org ? org.name : "Organization"}
+      heading={org ? org.name : "Organization"}
       links={[
-        { to: "/organization", end: true, label: "Members" },
-        { to: "/organization/secrets", label: "Secrets" },
-        { to: "/organization/integrations", label: "Integrations" },
-        { to: "/organization/webhooks", label: "Webhooks" },
-        { to: "/organization/notifications", label: "Notifications" },
+        { to: "/organization", end: true, label: "Members", icon: "members" },
+        { to: "/organization/service-accounts", label: "Service accounts", icon: "runners" },
+        { to: "/organization/secrets", label: "Secrets", icon: "lock" },
+        { to: "/organization/integrations", label: "Integrations", icon: "link" },
+        { to: "/organization/webhooks", label: "Webhooks", icon: "external" },
+        { to: "/organization/notifications", label: "Notifications", icon: "notifications" },
+        { to: "/organization/audit", label: "Audit log", icon: "activity" },
       ]}
     />
   );
@@ -54,10 +67,11 @@ export function AdminLayout() {
   return (
     <SettingsShell
       title="Instance"
+      heading="Instance"
       links={[
-        { to: "/admin", end: true, label: "Instance" },
-        { to: "/admin/authentication", label: "Authentication" },
-        { to: "/admin/users", label: "Users" },
+        { to: "/admin", end: true, label: "General", icon: "settings" },
+        { to: "/admin/authentication", label: "Authentication", icon: "lock" },
+        { to: "/admin/users", label: "Users", icon: "people" },
       ]}
     />
   );

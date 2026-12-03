@@ -248,12 +248,80 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export type ApiToken = {
   id: string;
+  user_id: string;
   name: string;
+  description: string;
+  kind: "legacy" | "fine_grained";
   prefix: string;
   scopes: string[] | null;
+  permissions: string[] | null;
+  organization_ids: string[] | null;
+  project_ids: string[] | null;
+  all_projects: boolean;
+  environment_ids: string[] | null;
   created_at: string;
-  last_used_at: string | null;
   expires_at: string | null;
+  last_used_at: string | null;
+  last_used_ip: string;
+  revoked_at: string | null;
+  rotated_from: string | null;
+  status: "active" | "expired" | "revoked" | "legacy";
+};
+
+export type PermissionDefinition = {
+  id: string;
+  group: string;
+  label: string;
+  description: string;
+  implies?: string[];
+  admin_only?: boolean;
+  sensitive?: boolean;
+};
+
+export type TokenInput = {
+  name: string;
+  description?: string;
+  permissions: string[];
+  organization_ids: string[];
+  project_ids: string[];
+  all_projects: boolean;
+  environment_ids: string[];
+  expires_at: string;
+};
+
+export type CreatedToken = { token: string; prefix: string; expires_at: string; api_token: ApiToken };
+
+export type SessionInfo = {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  ip: string;
+  user_agent: string;
+  current: boolean;
+};
+
+export type AuditEvent = {
+  id: string;
+  occurred_at: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  actor_id: string | null;
+  actor_name: string;
+  ip: string;
+  user_agent: string;
+  metadata: Record<string, unknown> | null;
+};
+
+export type ServiceAccount = {
+  id: string;
+  name: string;
+  username: string;
+  description: string;
+  role: string;
+  created_at: string;
+  token_count: number;
+  last_used_at: string | null;
 };
 
 export const api = {
@@ -265,14 +333,42 @@ export const api = {
   login: (payload: { login: string; password: string }) =>
     request<{ user: User }>("/api/v1/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   logout: () => request<{ status: string }>("/api/v1/auth/logout", { method: "POST", body: "{}" }),
-  createToken: (payload: { name: string; ttl?: string; scopes?: string[] }) =>
-    request<{ token: string; prefix: string; expires_at?: string; scopes?: string[] }>("/api/v1/me/tokens", {
+  createToken: (payload: TokenInput) =>
+    request<CreatedToken>("/api/v1/me/tokens", { method: "POST", body: JSON.stringify(payload) }),
+  listTokens: (includeRevoked = false) =>
+    request<{ tokens: ApiToken[] }>(`/api/v1/me/tokens${includeRevoked ? "?include_revoked=true" : ""}`),
+  getToken: (id: string) => request<{ token: ApiToken }>(`/api/v1/me/tokens/${id}`),
+  updateToken: (id: string, payload: { name: string; description: string }) =>
+    request<{ token: ApiToken }>(`/api/v1/me/tokens/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  rotateToken: (id: string, expiresAt?: string) =>
+    request<CreatedToken>(`/api/v1/me/tokens/${id}/rotate`, {
+      method: "POST",
+      body: JSON.stringify(expiresAt ? { expires_at: expiresAt } : {}),
+    }),
+  revokeToken: (id: string) => request<{ status: string }>(`/api/v1/me/tokens/${id}`, { method: "DELETE" }),
+  listPermissions: () => request<{ permissions: PermissionDefinition[] }>("/api/v1/access/permissions"),
+  listSessions: () => request<{ sessions: SessionInfo[] }>("/api/v1/me/sessions"),
+  revokeSession: (id: string) => request<{ status: string }>(`/api/v1/me/sessions/${id}`, { method: "DELETE" }),
+  myActivity: () => request<{ events: AuditEvent[] }>("/api/v1/me/activity"),
+  orgAudit: (orgID: string) => request<{ events: AuditEvent[] }>(`/api/v1/orgs/${orgID}/audit`),
+  listServiceAccounts: (orgID: string) =>
+    request<{ service_accounts: ServiceAccount[] }>(`/api/v1/orgs/${orgID}/service-accounts`),
+  createServiceAccount: (orgID: string, payload: { name: string; description: string; role: string }) =>
+    request<{ service_account: ServiceAccount }>(`/api/v1/orgs/${orgID}/service-accounts`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  listTokens: () => request<{ tokens: ApiToken[] }>("/api/v1/me/tokens"),
-  revokeToken: (id: string) =>
-    request<{ status: string }>(`/api/v1/me/tokens/${id}`, { method: "DELETE" }),
+  deleteServiceAccount: (orgID: string, id: string) =>
+    request<{ status: string }>(`/api/v1/orgs/${orgID}/service-accounts/${id}`, { method: "DELETE" }),
+  listServiceAccountTokens: (orgID: string, id: string) =>
+    request<{ tokens: ApiToken[] }>(`/api/v1/orgs/${orgID}/service-accounts/${id}/tokens`),
+  createServiceAccountToken: (orgID: string, id: string, payload: Omit<TokenInput, "organization_ids">) =>
+    request<CreatedToken>(`/api/v1/orgs/${orgID}/service-accounts/${id}/tokens`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  revokeServiceAccountToken: (orgID: string, id: string, tokenID: string) =>
+    request<{ status: string }>(`/api/v1/orgs/${orgID}/service-accounts/${id}/tokens/${tokenID}`, { method: "DELETE" }),
 
   listOrgs: () => request<{ organizations: Organization[] }>("/api/v1/orgs"),
   createOrg: (payload: { slug: string; name: string; description?: string }) =>

@@ -1,6 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Heart } from "lucide-react";
-import { Button, EmptyState, Panel, StatusBadge, HoldToConfirm } from "@shipyard/ui";
+import { Button, EmptyState, HoldToConfirm, Icon, Panel, StatusBadge } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
@@ -34,7 +33,7 @@ function RunnerHeartbeat({ runner, now }: { runner: Runner; now: number }) {
   return (
     <div className={styles.heartbeat} title={runner.last_heartbeat_at ? formatTime(runner.last_heartbeat_at) : "No heartbeat yet"}>
       <span className={styles.heartWrap} aria-hidden="true">
-        <Heart size={18} strokeWidth={1.75} fill={alive ? "currentColor" : "none"} className={alive ? styles.heartAlive : styles.heartDead} />
+        <Icon name="activity" size={18} variant={alive ? "Bold" : "Linear"} className={alive ? styles.heartAlive : styles.heartDead} />
       </span>
       <span className={styles.heartbeatCopy}>
         <span className={alive ? styles.heartbeatStateAlive : styles.heartbeatStateDead}>{alive ? "Alive" : "Dead"}</span>
@@ -246,9 +245,9 @@ export function RunnersPage() {
                       <div className={styles.nameCell}>
                         <span className={styles.heartWrap} aria-hidden="true">
                                             {alive ? (
-                            <Heart size={16} strokeWidth={1.75} fill="currentColor" className={styles.heartAlive} />
+                            <Icon name="activity" variant="Bold" className={styles.heartAlive} />
                           ) : (
-                            <Heart size={16} strokeWidth={1.75} className={styles.heartDead} />
+                            <Icon name="activity" className={styles.heartDead} />
                           )}
                         </span>
                         <span className={styles.nameText}>

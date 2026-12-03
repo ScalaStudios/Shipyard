@@ -1,6 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { ChevronLeft } from "lucide-react";
-import { Button, EmptyState, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, EmptyState, Icon, Panel, StatusBadge } from "@shipyard/ui";
 import { CodeBlock } from "../components/CodeBlock";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
@@ -175,7 +174,16 @@ export function RegistryPage() {
     setTokenBusy(true);
     setCopied("");
     try {
-      const res = await api.createToken({ name: `${org.slug}-registry`, scopes: ["registry:read", "registry:write"] });
+      const res = await api.createToken({
+        name: `${org.slug}-registry`,
+        description: "Registry credentials for Gradle, Maven, npm and Docker.",
+        permissions: ["registry:write"],
+        organization_ids: [org.id],
+        project_ids: [],
+        all_projects: true,
+        environment_ids: [],
+        expires_at: new Date(Date.now() + 90 * 86400000).toISOString(),
+      });
       setRegistryToken(res.token);
       sessionStorage.setItem("shipyard.registryToken", res.token);
       await refreshTokens();
@@ -273,7 +281,7 @@ shipyardToken=${registryToken}`;
               <div className={table.backRow}>
                 <Button
                   variant="secondary"
-                  icon={<ChevronLeft size={16} strokeWidth={1.75} />}
+                  icon={<Icon name="chevronLeft" />}
                   onClick={() => setSelectedPkg(null)}
                 >
                   All repositories

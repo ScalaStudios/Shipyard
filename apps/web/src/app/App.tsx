@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Button, Loader } from "@shipyard/ui";
-import { Moon, Sun } from "lucide-react";
 import { AppShell } from "../shell/AppShell";
 import { api, setUnauthorizedHandler, User } from "./api";
 import bootStyles from "./BootScreen.module.css";
 import { WorkspaceProvider } from "./context/WorkspaceContext";
 import { LoginPage } from "./LoginPage";
+import { ThemeProvider } from "./theme";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { ImportPage } from "./pages/ImportPage";
@@ -19,7 +19,15 @@ import { DeploymentsPage } from "./pages/DeploymentsPage";
 import { RunnersPage } from "./pages/RunnersPage";
 import { ClusterPage } from "./pages/ClusterPage";
 import { AccountLayout, AdminLayout, OrganizationLayout } from "./pages/settings/SettingsLayout";
-import { AccountSettingsPage } from "./pages/settings/AccountSettingsPage";
+import { GeneralPage } from "./pages/account/GeneralPage";
+import { AppearancePage } from "./pages/account/AppearancePage";
+import { SessionsPage } from "./pages/account/SessionsPage";
+import { ActivityPage } from "./pages/account/ActivityPage";
+import { TokensPage } from "./pages/account/tokens/TokensPage";
+import { NewTokenPage } from "./pages/account/tokens/NewTokenPage";
+import { TokenDetailPage } from "./pages/account/tokens/TokenDetailPage";
+import { ServiceAccountsPage } from "./pages/settings/ServiceAccountsPage";
+import { AuditLogPage } from "./pages/settings/AuditLogPage";
 import { AuthSettingsPage } from "./pages/settings/AuthSettingsPage";
 import { InstanceSettingsPage } from "./pages/settings/InstanceSettingsPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
@@ -31,7 +39,6 @@ import { IntegrationsSettingsPage } from "./pages/settings/IntegrationsSettingsP
 import { WebhooksSettingsPage } from "./pages/settings/WebhooksSettingsPage";
 import { NotificationsSettingsPage } from "./pages/settings/NotificationsSettingsPage";
 
-type Theme = "light" | "dark" | "system";
 type BootState = "loading" | "anon" | "authed" | "offline";
 
 const queryClient = new QueryClient({
@@ -40,38 +47,10 @@ const queryClient = new QueryClient({
   },
 });
 
-function resolveTheme(theme: Theme): "light" | "dark" {
-  if (theme !== "system") return theme;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-}
-
 function AuthedApp({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem("shipyard.theme");
-    return stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
-  });
-  const resolved = useMemo(() => resolveTheme(theme), [theme]);
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", resolved);
-    localStorage.setItem("shipyard.theme", theme);
-  }, [resolved, theme]);
-
   return (
     <WorkspaceProvider user={user}>
-      <AppShell
-        onLogout={onLogout}
-        themeToggle={
-          <Button
-            variant="secondary"
-            aria-label="Toggle theme"
-            icon={resolved === "dark" ? <Sun size={16} strokeWidth={1.75} /> : <Moon size={16} strokeWidth={1.75} />}
-            onClick={() => setTheme(resolved === "dark" ? "light" : "dark")}
-          >
-            {resolved === "dark" ? "Light" : "Dark"}
-          </Button>
-        }
-      >
+      <AppShell onLogout={onLogout}>
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
@@ -86,7 +65,13 @@ function AuthedApp({ user, onLogout }: { user: User; onLogout: () => void }) {
           <Route path="/cluster" element={<ClusterPage />} />
           <Route path="/get-started" element={<OnboardingPage />} />
           <Route path="/account" element={<AccountLayout />}>
-            <Route index element={<AccountSettingsPage />} />
+            <Route index element={<GeneralPage />} />
+            <Route path="appearance" element={<AppearancePage />} />
+            <Route path="sessions" element={<SessionsPage />} />
+            <Route path="tokens" element={<TokensPage />} />
+            <Route path="tokens/new" element={<NewTokenPage />} />
+            <Route path="tokens/:tokenId" element={<TokenDetailPage />} />
+            <Route path="activity" element={<ActivityPage />} />
           </Route>
           <Route path="/organization" element={<OrganizationLayout />}>
             <Route index element={<MembersSettingsPage />} />
@@ -94,6 +79,8 @@ function AuthedApp({ user, onLogout }: { user: User; onLogout: () => void }) {
             <Route path="integrations" element={<IntegrationsSettingsPage />} />
             <Route path="webhooks" element={<WebhooksSettingsPage />} />
             <Route path="notifications" element={<NotificationsSettingsPage />} />
+            <Route path="service-accounts" element={<ServiceAccountsPage />} />
+            <Route path="audit" element={<AuditLogPage />} />
           </Route>
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<InstanceSettingsPage />} />
@@ -118,6 +105,14 @@ function AuthedApp({ user, onLogout }: { user: User; onLogout: () => void }) {
 }
 
 export function App() {
+  return (
+    <ThemeProvider>
+      <Boot />
+    </ThemeProvider>
+  );
+}
+
+function Boot() {
   const [boot, setBoot] = useState<BootState>("loading");
   const [user, setUser] = useState<User | null>(null);
   const [allowRegister, setAllowRegister] = useState(false);

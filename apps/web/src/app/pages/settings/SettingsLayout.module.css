@@ -1,50 +1,84 @@
-.tabs {
+.layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: var(--sy-space-8);
+  align-items: start;
+}
+
+.nav {
+  position: sticky;
+  top: calc(48px + var(--sy-space-8));
   display: flex;
-  gap: var(--sy-space-1);
-  margin-bottom: var(--sy-space-8);
-  border-bottom: 1px solid var(--sy-color-border-default);
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-direction: column;
+  gap: 1px;
 }
 
-.tabs::-webkit-scrollbar {
-  display: none;
-}
-
-.tab,
-.tabActive {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  height: 40px;
-  padding: 0 var(--sy-space-3);
+.heading {
+  padding: 0 var(--sy-space-2) var(--sy-space-2);
   color: var(--sy-color-text-faint);
-  font-size: 15px;
-  line-height: 1.2;
+  font-size: var(--sy-text-xs-size);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link,
+.linkActive {
+  display: flex;
+  align-items: center;
+  gap: var(--sy-space-2);
+  height: 32px;
+  padding: 0 var(--sy-space-2);
+  border-radius: var(--sy-radius-control);
+  color: var(--sy-color-text-muted);
+  font-size: var(--sy-text-sm-size);
   font-weight: 500;
   text-decoration: none;
-  transition: color var(--sy-duration-fast) var(--sy-ease-out);
+  white-space: nowrap;
 }
 
-.tab:hover {
+.link:hover {
+  background: var(--sy-color-bg-hover);
   color: var(--sy-color-text-primary);
 }
 
-.tabActive {
+.linkActive {
+  background: var(--sy-color-bg-selected);
   color: var(--sy-color-text-primary);
 }
 
-.tabActive::after {
-  content: "";
-  position: absolute;
-  left: var(--sy-space-3);
-  right: var(--sy-space-3);
-  bottom: -1px;
-  height: 2px;
-  background: var(--sy-color-action-primary);
+.linkActive svg {
+  color: var(--sy-color-action-primary);
 }
 
 .main {
   min-width: 0;
+  max-width: 1040px;
+}
+
+@media (max-width: 960px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sy-space-6);
+  }
+
+  .nav {
+    position: static;
+    flex-direction: row;
+    margin: 0 calc(var(--sy-space-4) * -1);
+    padding: 0 var(--sy-space-4) var(--sy-space-2);
+    border-bottom: 1px solid var(--sy-color-border-default);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .heading {
+    display: none;
+  }
+
+  .link,
+  .linkActive {
+    flex: none;
+  }
 }

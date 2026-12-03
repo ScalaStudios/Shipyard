@@ -20,21 +20,20 @@
 
 .table th:first-child,
 .table td:first-child {
-  padding-left: var(--sy-space-6);
+  padding-left: 20px;
 }
 
 .table th:last-child,
 .table td:last-child {
-  padding-right: var(--sy-space-6);
+  padding-right: 20px;
 }
 
 .table th {
   border-top: 1px solid var(--sy-color-border-default);
   color: var(--sy-color-text-faint);
-  font-weight: 600;
+  font-weight: 500;
   font-size: 12px;
   line-height: 1.3;
-  letter-spacing: 0.01em;
   background: var(--sy-color-bg-subtle);
   white-space: nowrap;
 }
@@ -83,7 +82,7 @@ td.actionCol > div {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sy-space-4);
-  padding: var(--sy-space-4) var(--sy-space-6);
+  padding: var(--sy-space-3) 20px;
 }
 
 .rowButton {
@@ -111,7 +110,7 @@ td.actionCol > div {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sy-space-2);
-  padding: var(--sy-space-4) var(--sy-space-6);
+  padding: var(--sy-space-3) 20px;
 }
 
 .table td button:not(.rowButton) {
@@ -132,12 +131,12 @@ td.actionCol > div {
 .textarea {
   height: var(--sy-control-height-default);
   padding: 0 var(--sy-space-4);
-  border: 1px solid var(--sy-color-border-strong);
+  border: 1px solid var(--sy-color-border-control);
   border-radius: var(--sy-radius-control);
-  background: var(--sy-color-bg-subtle);
+  background: var(--sy-color-bg-canvas);
   color: var(--sy-color-text-primary);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--sy-text-sm-size);
   transition: border-color var(--sy-duration-fast) var(--sy-ease-out);
 }
 
@@ -191,6 +190,20 @@ td.actionCol > div {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sy-space-4);
+  margin-bottom: var(--sy-space-2);
+  font-size: var(--sy-text-sm-size);
+}
+
+.backRow > a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sy-space-1);
+  color: var(--sy-color-text-muted);
+  text-decoration: none;
+}
+
+.backRow > a:hover {
+  color: var(--sy-color-text-primary);
 }
 
 .split {
