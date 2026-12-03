@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Button, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, Panel, StatusBadge, Select } from "@shipyard/ui";
 import table from "../../components/DataTable.module.css";
 import { PageHeader } from "../../components/PageHeader";
 import { useWorkspace } from "../../context/WorkspaceContext";
@@ -136,15 +136,7 @@ export function InstanceSettingsPage() {
                 source={stored[field.key]?.has_value ? undefined : "Using the environment value"}
               >
                 {field.boolean ? (
-                  <select
-                    id={`setting-${field.key}`}
-                    className={`${table.select} ${form.narrow}`}
-                    value={values[field.key] || envDefaults[field.key] || "false"}
-                    onChange={(e) => setValues({ ...values, [field.key]: e.target.value })}
-                  >
-                    <option value="true">Enabled</option>
-                    <option value="false">Disabled</option>
-                  </select>
+                  <Select id={`setting-${field.key}`} label={field.label} className={form.narrow} value={values[field.key] || envDefaults[field.key] || "false"} onChange={(v) => setValues({ ...values, [field.key]: v })} options={[{ value: "true", label: "Enabled" }, { value: "false", label: "Disabled" }]} />
                 ) : (
                   <input
                     id={`setting-${field.key}`}

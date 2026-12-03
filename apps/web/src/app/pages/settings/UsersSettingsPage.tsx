@@ -67,7 +67,7 @@ export function UsersSettingsPage() {
   return (
     <div className={table.stack}>
       <PageHeader title="Users" description="Everyone with an account on this instance." />
-      <Panel title="All users" meta={<StatusBadge status="info">{users.length}</StatusBadge>}>
+      <Panel title="All users" count={users.length}>
         <div className={table.toolbar}>
           <input
             className={table.input}
@@ -77,7 +77,7 @@ export function UsersSettingsPage() {
             aria-label="Search users"
           />
           <span className={table.muted}>
-            {filtered.length === users.length ? `${users.length} users` : `${filtered.length} of ${users.length}`}
+            {filtered.length === users.length ? `${users.length} ${users.length === 1 ? "user" : "users"}` : `${filtered.length} of ${users.length}`}
           </span>
         </div>
 

@@ -128,10 +128,10 @@ export function OverviewPage() {
               <thead>
                 <tr>
                   <th>Project</th>
-                  <th>Pipeline</th>
+                  <th className={table.wide}>Pipeline</th>
                   <th>Run</th>
                   <th>Status</th>
-                  <th>Ref</th>
+                  <th className={table.wide}>Ref</th>
                   <th>When</th>
                 </tr>
               </thead>
@@ -139,14 +139,14 @@ export function OverviewPage() {
                 {runs.slice(0, 15).map((run) => (
                   <tr key={run.id}>
                     <td>{run.project_name}</td>
-                    <td className="mono">{run.pipeline_slug || "—"}</td>
+                    <td className={`mono ${table.wide}`}>{run.pipeline_slug || "—"}</td>
                     <td className="mono">
                       <Link to={`/pipelines/runs/${run.id}`}>#{run.number}</Link>
                     </td>
                     <td>
                       <RunStatus status={run.status} />
                     </td>
-                    <td className="mono">{branch(run.git_ref)}</td>
+                    <td className={`mono ${table.wide}`}>{branch(run.git_ref)}</td>
                     <td className={table.muted}>{timeAgo(run.created_at, now)}</td>
                   </tr>
                 ))}

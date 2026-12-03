@@ -66,7 +66,7 @@
 .field input[type="text"],
 .field input:not([type]),
 .field input[type="date"],
-.field select,
+.field button[aria-haspopup],
 .field textarea {
   width: 100%;
   min-height: var(--sy-control-height-default);

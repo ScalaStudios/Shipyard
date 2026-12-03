@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, EmptyState, Panel, StatusBadge, RunStatus } from "@shipyard/ui";
+import { Button, EmptyState, Panel, RunStatus } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
@@ -88,7 +88,7 @@ export function PipelinesPage() {
         <ProjectChooser purpose="Pipelines" />
       ) : (
         <>
-          <Panel title="Definitions" meta={<StatusBadge status="info">{pipelines.length}</StatusBadge>}>
+          <Panel title="Definitions" count={pipelines.length}>
             <form onSubmit={savePipeline}>
               <div className={form.row}>
                 <FormField label="Name" htmlFor="pipeline-name" hint="Lowercase letters, numbers, and dashes.">
@@ -157,7 +157,7 @@ export function PipelinesPage() {
             )}
           </Panel>
 
-          <Panel title="Recent runs" meta={<StatusBadge status="info">{runs.length}</StatusBadge>}>
+          <Panel title="Recent runs" count={runs.length}>
             {loading ? (
               <TableSkeleton />
             ) : runs.length === 0 ? (

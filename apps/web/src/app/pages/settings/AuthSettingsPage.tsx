@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, Panel, StatusBadge, HoldToConfirm } from "@shipyard/ui";
+import { Button, EmptyState, Panel, StatusBadge, HoldToConfirm, Select } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { PageHeader } from "../../components/PageHeader";
@@ -112,7 +112,7 @@ function ProviderSection({ purpose }: { purpose: (typeof PURPOSES)[number] }) {
   return (
     <Panel
       title={purpose.title}
-      meta={<StatusBadge status={providers.length ? "success" : "neutral"}>{providers.length}</StatusBadge>}
+      count={providers.length}
       actions={
         !adding ? (
           <Button type="button" variant="secondary" onClick={() => setAdding(true)}>
@@ -174,18 +174,7 @@ function ProviderSection({ purpose }: { purpose: (typeof PURPOSES)[number] }) {
           <FormSection>
             <FormGrid>
               <GridField label="Kind" htmlFor={`${purpose.id}-kind`}>
-                <select
-                  id={`${purpose.id}-kind`}
-                  className={table.select}
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value)}
-                >
-                  {purpose.kinds.map((k) => (
-                    <option key={k} value={k}>
-                      {k}
-                    </option>
-                  ))}
-                </select>
+                <Select id={`${purpose.id}-kind`} label="Kind" value={kind} onChange={setKind} options={purpose.kinds.map((k) => ({ value: k, label: k }))} />
               </GridField>
               <GridField label="Name" htmlFor={`${purpose.id}-name`}>
                 <input
@@ -411,7 +400,7 @@ function AdminsPanel() {
   const admins = users.filter((u) => u.is_admin).length;
 
   return (
-    <Panel title="Instance admins" meta={<StatusBadge status="info">{admins}</StatusBadge>}>
+    <Panel title="Instance admins" count={admins}>
       <FormNote>
         Instance admins configure sign-in, forge applications and instance-wide settings. Org roles are separate and do
         not grant this.

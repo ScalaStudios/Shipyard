@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Button, EmptyState, Panel, StatusBadge } from "@shipyard/ui";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Button, EmptyState, Icon, Panel } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
@@ -16,6 +16,9 @@ export function ProjectsPage() {
   const navigate = useNavigate();
   const { orgs, projects, org, project, loading, setOrgID, setProjectID, refreshOrgs, refreshProjects, setError } =
     useWorkspace();
+  const [params, setParams] = useSearchParams();
+  const creating = !loading && orgs.length === 0 ? "org" : params.get("new");
+  const closeForm = () => setParams({}, { replace: true });
   const [orgName, setOrgName] = useState("");
   const [projectName, setProjectName] = useState("");
   const [query, setQuery] = useState("");
@@ -41,6 +44,7 @@ export function ProjectsPage() {
     try {
       const res = await api.createOrg({ slug: orgURLName, name: orgName });
       setOrgName("");
+      closeForm();
       await refreshOrgs();
       setOrgID(res.organization.id);
     } catch (err) {
@@ -57,6 +61,7 @@ export function ProjectsPage() {
     try {
       const res = await api.createProject(org.id, { slug: projectURLName, name: projectName });
       setProjectName("");
+      closeForm();
       await refreshProjects();
       openProject(res.project);
     } catch (err) {
@@ -75,176 +80,133 @@ export function ProjectsPage() {
     <div className={table.stack}>
       <PageHeader
         title="Projects"
-        description="Browse organization projects. Open one to work pipelines, artifacts, and releases."
+        description={org ? <>Repositories and services in <strong>{org.name}</strong>. Open one to see its pipelines.</> : "Repositories and services in this organization."}
         actions={
           org ? (
-            <Link to="/projects/import">
-              <Button type="button" variant="secondary">
-                Import repositories
-              </Button>
-            </Link>
-          ) : null
-        }
-      />
-
-      <Panel title="Organizations" meta={<StatusBadge status="info">{orgs.length}</StatusBadge>}>
-        <form className={form.row} onSubmit={createOrg}>
-          <FormField
-            label="Name"
-            htmlFor="org-name"
-            hint={orgURLName ? <>URL name: <span className="mono">{orgURLName}</span></> : null}
-          >
-            <input
-              id="org-name"
-              className={table.input}
-              value={orgName}
-              onChange={(e) => setOrgName(e.target.value)}
-              required
-            />
-          </FormField>
-          <div className={form.action}>
-            <Button type="submit" variant="secondary" loading={busy} disabled={!orgURLName}>
-              Create organization
-            </Button>
-          </div>
-        </form>
-        {loading ? (
-          <TableSkeleton />
-        ) : orgs.length === 0 ? (
-          <EmptyState
-            title="No organizations yet"
-            description="Create an organization above, then import repositories from Forgejo or GitHub into it."
-          />
-        ) : (
-          <DataTable>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>URL name</th>
-                <th>Role</th>
-                <th>Created</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orgs.map((o) => (
-                <tr key={o.id}>
-                  <td>
-                    <button type="button" className={table.rowButton} onClick={() => setOrgID(o.id)}>
-                      {o.name}
-                    </button>
-                    {org?.id === o.id ? <span className={table.muted}> · selected</span> : null}
-                  </td>
-                  <td className={`mono ${table.muted}`}>{o.slug}</td>
-                  <td>{o.role ?? "—"}</td>
-                  <td className={table.muted}>{formatTime(o.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </DataTable>
-        )}
-      </Panel>
-
-      <Panel
-        title={org ? `Projects · ${org.name}` : "Projects"}
-        meta={<StatusBadge status={org ? "success" : "neutral"}>{projects.length}</StatusBadge>}
-      >
-        <form className={form.row} onSubmit={createProject}>
-          <FormField
-            label="Name"
-            htmlFor="project-name"
-            hint={projectURLName ? <>URL name: <span className="mono">{projectURLName}</span></> : null}
-          >
-            <input
-              id="project-name"
-              className={table.input}
-              value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
-              required
-              disabled={!org}
-            />
-          </FormField>
-          <div className={form.action}>
-            <Button type="submit" variant="primary" loading={busy} disabled={!org || !projectURLName}>
-              Create project
-            </Button>
-          </div>
-        </form>
-        {loading ? (
-          <TableSkeleton />
-        ) : !org ? (
-          <EmptyState
-            title="Select an organization"
-            description="Pick an organization above to see and create its projects."
-          />
-        ) : projects.length === 0 ? (
-          <EmptyState
-            title="No projects yet"
-            description="Create one above, or import every repository from a connected forge organization in one pass."
-            action={
+            <>
               <Link to="/projects/import">
                 <Button type="button" variant="secondary">
                   Import repositories
                 </Button>
               </Link>
-            }
-          />
-        ) : (
-          <>
-            <div className={table.toolbar}>
-              <input
-                className={table.input}
-                placeholder="Search projects…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="Search projects"
-              />
-              <span className={table.muted}>
-                {filtered.length === projects.length
-                  ? `${projects.length} projects`
-                  : `${filtered.length} of ${projects.length}`}
-              </span>
+              <Button type="button" variant="primary" icon={<Icon name="add" />} onClick={() => setParams({ new: "project" })}>
+                New project
+              </Button>
+            </>
+          ) : null
+        }
+      />
+
+      {creating === "org" ? (
+        <Panel title="New organization" description="Organizations group projects, members, runners and registries.">
+          <form className={form.row} onSubmit={createOrg}>
+            <FormField
+              label="Name"
+              htmlFor="org-name"
+              hint={orgURLName ? <>URL name: <span className="mono">{orgURLName}</span></> : null}
+            >
+              <input id="org-name" className={table.input} value={orgName} onChange={(e) => setOrgName(e.target.value)} required autoFocus />
+            </FormField>
+            <div className={form.action}>
+              {orgs.length ? (
+                <Button type="button" variant="ghost" onClick={closeForm}>
+                  Cancel
+                </Button>
+              ) : null}
+              <Button type="submit" variant="primary" loading={busy} disabled={!orgURLName}>
+                Create organization
+              </Button>
             </div>
-            {filtered.length === 0 ? (
-              <EmptyState title="No matching projects" description="No project name or description matches that search." />
-            ) : (
-              <DataTable>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>URL name</th>
-                    <th>Description</th>
-                    <th>Created</th>
-                    <th className={table.actionCol}>Open</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((p) => {
-                    const selected = project?.id === p.id;
-                    return (
+          </form>
+        </Panel>
+      ) : null}
+
+      {creating === "project" && org ? (
+        <Panel title="New project" description={<>Creates an empty project in {org.name}. To bring in existing repositories, use Import repositories.</>}>
+          <form className={form.row} onSubmit={createProject}>
+            <FormField
+              label="Name"
+              htmlFor="project-name"
+              hint={projectURLName ? <>URL name: <span className="mono">{projectURLName}</span></> : null}
+            >
+              <input id="project-name" className={table.input} value={projectName} onChange={(e) => setProjectName(e.target.value)} required autoFocus />
+            </FormField>
+            <div className={form.action}>
+              <Button type="button" variant="ghost" onClick={closeForm}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={busy} disabled={!projectURLName}>
+                Create project
+              </Button>
+            </div>
+          </form>
+        </Panel>
+      ) : null}
+
+      {!org && !loading ? null : (
+        <Panel>
+          {loading ? (
+            <TableSkeleton />
+          ) : projects.length === 0 ? (
+            <EmptyState
+              title="No projects yet"
+              description="Import every repository from a connected forge organization in one pass, or create an empty project."
+              action={
+                <Link to="/projects/import">
+                  <Button type="button" variant="secondary">
+                    Import repositories
+                  </Button>
+                </Link>
+              }
+            />
+          ) : (
+            <>
+              <div className={table.toolbar}>
+                <input
+                  type="search"
+                  className={table.input}
+                  placeholder="Search projects"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Search projects"
+                />
+                <span className={table.muted}>
+                  {filtered.length === projects.length ? `${projects.length} ${projects.length === 1 ? "project" : "projects"}` : `${filtered.length} of ${projects.length}`}
+                </span>
+              </div>
+              {filtered.length === 0 ? (
+                <EmptyState title="No matching projects" description="No project name or description matches that search." />
+              ) : (
+                <DataTable>
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th className={table.wide}>URL name</th>
+                      <th>Description</th>
+                      <th className={table.wide}>Created</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((p) => (
                       <tr key={p.id}>
                         <td>
                           <button type="button" className={table.rowButton} onClick={() => openProject(p)}>
                             {p.name}
                           </button>
-                          {selected ? <span className={table.muted}> · selected</span> : null}
+                          {project?.id === p.id ? <span className={table.muted}> · current</span> : null}
                         </td>
-                        <td className={`mono ${table.muted}`}>{p.slug}</td>
+                        <td className={`mono ${table.muted} ${table.wide}`}>{p.slug}</td>
                         <td className={table.muted}>{p.description || "—"}</td>
-                        <td className={table.muted}>{formatTime(p.created_at)}</td>
-                        <td className={table.actionCol}>
-                          <Button type="button" variant="secondary" size="compact" onClick={() => openProject(p)}>
-                            Pipelines
-                          </Button>
-                        </td>
+                        <td className={`${table.muted} ${table.wide}`}>{formatTime(p.created_at)}</td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </DataTable>
-            )}
-          </>
-        )}
-      </Panel>
+                    ))}
+                  </tbody>
+                </DataTable>
+              )}
+            </>
+          )}
+        </Panel>
+      )}
     </div>
   );
 }

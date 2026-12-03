@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, Icon, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, EmptyState, Icon, Panel, StatusBadge, Select } from "@shipyard/ui";
 import { CodeBlock } from "../components/CodeBlock";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
@@ -51,6 +51,7 @@ export function RegistryPage() {
   const [pkgName, setPkgName] = useState("");
   const [pkgFormat, setPkgFormat] = useState("maven");
   const [pkgProject, setPkgProject] = useState("");
+  const [creatingPkg, setCreatingPkg] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toggling, setToggling] = useState("");
   const [registryToken, setRegistryToken] = useState(() => sessionStorage.getItem("shipyard.registryToken") ?? "");
@@ -143,6 +144,7 @@ export function RegistryPage() {
     try {
       await api.createPackageRepo(org.id, pkgProject, { name: pkgName, format: pkgFormat });
       setPkgName("");
+      setCreatingPkg(false);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to create package repository");
@@ -307,63 +309,57 @@ shipyardToken=${registryToken}`;
               </Panel>
             </div>
           ) : (
-            <Panel title="Package repositories" meta={<StatusBadge status="info">{packages.length}</StatusBadge>}>
-              <form className={form.row} onSubmit={createPackage}>
-                <FormField label="Project" htmlFor="pkg-project">
-                  <select
-                    id="pkg-project"
-                    className={table.select}
-                    value={pkgProject}
-                    onChange={(e) => setPkgProject(e.target.value)}
-                    required
-                  >
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-                <FormField label="Repository name" htmlFor="pkg-name">
-                  <input
-                    id="pkg-name"
-                    className={table.input}
-                    value={pkgName}
-                    onChange={(e) => setPkgName(e.target.value)}
-                    required
-                  />
-                </FormField>
-                <FormField label="Format" htmlFor="pkg-format">
-                  <select
-                    id="pkg-format"
-                    className={table.select}
-                    value={pkgFormat}
-                    onChange={(e) => setPkgFormat(e.target.value)}
-                  >
-                    <option value="maven">Maven / Gradle</option>
-                    <option value="npm">npm</option>
-                    <option value="generic">Generic</option>
-                  </select>
-                </FormField>
-                <div className={form.action}>
-                  <Button type="submit" variant="primary" loading={busy}>
-                    Create repository
+            <Panel
+              title="Package repositories"
+              count={packages.length}
+              actions={
+                creatingPkg ? null : (
+                  <Button variant="secondary" size="compact" icon={<Icon name="add" />} onClick={() => setCreatingPkg(true)}>
+                    New repository
                   </Button>
-                </div>
-              </form>
+                )
+              }
+            >
+              {creatingPkg ? (
+                <form className={form.row} onSubmit={createPackage}>
+                  <FormField label="Project" htmlFor="pkg-project">
+                    <Select id="pkg-project" label="Project" value={pkgProject} onChange={setPkgProject} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+                  </FormField>
+                  <FormField label="Repository name" htmlFor="pkg-name">
+                    <input
+                      id="pkg-name"
+                      className={table.input}
+                      value={pkgName}
+                      onChange={(e) => setPkgName(e.target.value)}
+                      required
+                    />
+                  </FormField>
+                  <FormField label="Format" htmlFor="pkg-format">
+                    <Select id="pkg-format" label="Format" value={pkgFormat} onChange={setPkgFormat} options={[{ value: "maven", label: "Maven / Gradle" }, { value: "npm", label: "npm" }, { value: "generic", label: "Generic" }]} />
+                  </FormField>
+                  <div className={form.action}>
+                    <Button type="button" variant="ghost" onClick={() => setCreatingPkg(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" variant="primary" loading={busy}>
+                      Create repository
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
               {loading ? (
                 <TableSkeleton />
               ) : packages.length === 0 ? (
                 <EmptyState
                   title="No package repositories"
-                  description="Create one above to publish Maven, npm, or generic artifacts from any project in this organization."
+                  description="Use New repository to publish Maven, npm, or generic artifacts from any project in this organization."
                 />
               ) : (
                 <DataTable>
                   <thead>
                     <tr>
-                      <th>Project</th>
                       <th>Repository</th>
+                      <th>Project</th>
                       <th>Format</th>
                       <th>Visibility</th>
                       <th className={table.actionCol} />
@@ -372,8 +368,8 @@ shipyardToken=${registryToken}`;
                   <tbody>
                     {packages.map((p) => (
                       <tr key={p.id}>
+                        <td className="mono">{p.name}</td>
                         <td className={table.muted}>{p.project_name}</td>
-                        <td>{p.name}</td>
                         <td className={table.muted}>{formatLabel(p.format)}</td>
                         <td>
                           <StatusBadge status={p.public ? "warning" : "neutral"}>
@@ -406,7 +402,7 @@ shipyardToken=${registryToken}`;
           )}
 
           {section !== "oci" ? null : (
-            <Panel title="OCI repositories" meta={<StatusBadge status="info">{oci.length}</StatusBadge>}>
+            <Panel title="OCI repositories" count={oci.length}>
               {loading ? (
                 <TableSkeleton />
               ) : oci.length === 0 ? (
@@ -418,16 +414,16 @@ shipyardToken=${registryToken}`;
                 <DataTable>
                   <thead>
                     <tr>
-                      <th>Project</th>
                       <th>Repository</th>
+                      <th>Project</th>
                       <th className={table.actionCol} />
                     </tr>
                   </thead>
                   <tbody>
                     {oci.map((r) => (
                       <tr key={r.id}>
-                        <td className={table.muted}>{r.project_name}</td>
                         <td className="mono">{r.name}</td>
+                        <td className={table.muted}>{r.project_name}</td>
                         <td className={table.actionCol}>
                           <Button variant="secondary" size="compact" onClick={() => void openOci(r)}>
                             Tags
@@ -456,7 +452,7 @@ shipyardToken=${registryToken}`;
           )}
 
           {section !== "artifacts" ? null : (
-            <Panel title="Build artifacts" meta={<StatusBadge status="info">{buildArtifacts.length}</StatusBadge>}>
+            <Panel title="Build artifacts" count={buildArtifacts.length}>
               {loading ? (
                 <TableSkeleton />
               ) : buildArtifacts.length === 0 ? (

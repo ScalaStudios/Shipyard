@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, Panel, StatusBadge, HoldToConfirm } from "@shipyard/ui";
+import { Button, EmptyState, Panel, StatusBadge, HoldToConfirm, Select } from "@shipyard/ui";
 import { Link } from "react-router-dom";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
@@ -136,10 +136,7 @@ export function NotificationsSettingsPage() {
         ) : (
           <form className={table.toolbar} onSubmit={createDiscord} style={{ flexDirection: "column", alignItems: "stretch" }}>
             <div className={table.formRow}>
-              <select className={table.select} value={mode} onChange={(e) => setMode(e.target.value as "webhook" | "bot")} aria-label="Mode">
-                <option value="webhook">Incoming webhook</option>
-                <option value="bot">Bot token</option>
-              </select>
+              <Select label="Mode" value={mode} onChange={setMode} options={[{ value: "webhook", label: "Incoming webhook" }, { value: "bot", label: "Bot token" }]} />
               <input className={table.input} placeholder="name" value={name} onChange={(e) => setName(e.target.value)} required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" />
               {mode === "webhook" ? (
                 <input

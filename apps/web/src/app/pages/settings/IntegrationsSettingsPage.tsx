@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, EmptyState, Panel, StatusBadge, HoldToConfirm } from "@shipyard/ui";
+import { Button, EmptyState, Panel, HoldToConfirm, Select } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { PageHeader } from "../../components/PageHeader";
@@ -94,7 +94,7 @@ export function IntegrationsSettingsPage() {
 
       <Panel
         title="Login providers (OIDC)"
-        meta={<StatusBadge status={oidc.length ? "success" : "neutral"}>{oidc.length}</StatusBadge>}
+        count={oidc.length}
         actions={
           <Link to="/admin/authentication">
             <Button type="button" variant="secondary">
@@ -128,7 +128,7 @@ export function IntegrationsSettingsPage() {
         )}
       </Panel>
 
-      <Panel title="Supported forges" meta={<StatusBadge status="info">{providers.length}</StatusBadge>}>
+      <Panel title="Supported forges" count={providers.length}>
         <DataTable>
           <thead>
             <tr>
@@ -151,7 +151,7 @@ export function IntegrationsSettingsPage() {
 
       <Panel
         title="Repository connections"
-        meta={<StatusBadge status="info">{connections.length}</StatusBadge>}
+        count={connections.length}
       >
         {!org || !project ? (
           <EmptyState title="Select a project" description="Connections are scoped to the topbar project." />
@@ -159,13 +159,7 @@ export function IntegrationsSettingsPage() {
           <>
             <form className={table.toolbar} onSubmit={create} style={{ flexDirection: "column", alignItems: "stretch" }}>
               <div className={table.formRow}>
-                <select className={table.select} value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="Provider">
-                  {providers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
+                <Select label="Provider" value={provider} onChange={setProvider} options={providers.map((p) => ({ value: p.id, label: p.label }))} />
                 <input className={table.input} placeholder="connection name" value={name} onChange={(e) => setName(e.target.value)} required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" aria-label="Connection name" />
                 <input className={table.input} placeholder="base URL" value={baseURL} onChange={(e) => setBaseURL(e.target.value)} required aria-label="Base URL" />
               </div>

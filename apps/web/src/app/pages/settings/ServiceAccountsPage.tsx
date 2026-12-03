@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, EmptyState, HoldToConfirm, Icon, Panel } from "@shipyard/ui";
+import { Button, EmptyState, HoldToConfirm, Icon, Panel, Select } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { PageHeader } from "../../components/PageHeader";
@@ -99,13 +99,7 @@ export function ServiceAccountsPage() {
             </label>
             <label className={formStyles.field}>
               <span>Role</span>
-              <select className={table.select} value={role} onChange={(e) => setRole(e.target.value)}>
-                {ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
+              <Select label="Role" value={role} onChange={setRole} options={ROLES.map((r) => ({ value: r, label: r }))} />
             </label>
             <label className={formStyles.field}>
               <span>

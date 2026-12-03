@@ -205,7 +205,7 @@ export function RunDetailPage() {
       ) : (
         <>
           {run.error_message ? <div className={table.error}>{run.error_message}</div> : null}
-          <Panel title="Jobs" meta={<span className={table.muted}>{jobs.length}</span>}>
+          <Panel title="Jobs" count={jobs.length}>
             {jobs.length ? (
               <RunGraph jobs={jobs} selected={jobID} onSelect={(id) => void openJob(id)} now={now} />
             ) : (

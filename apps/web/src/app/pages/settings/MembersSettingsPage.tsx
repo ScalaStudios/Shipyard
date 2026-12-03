@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Button, EmptyState, HoldToConfirm, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, EmptyState, HoldToConfirm, Panel, StatusBadge, Select } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../../components/FormField";
@@ -87,7 +87,7 @@ export function MembersSettingsPage() {
       <PageHeader title="Members" description="Organization membership and roles for the selected org." />
       <Panel
         title="All members"
-        meta={<StatusBadge status={org ? "info" : "neutral"}>{members.length}</StatusBadge>}
+        count={members.length}
       >
         {!org ? (
           <EmptyState title="Select an organization" />
@@ -105,7 +105,7 @@ export function MembersSettingsPage() {
               />
               <span className={table.muted}>
                 {filtered.length === members.length
-                  ? `${members.length} members`
+                  ? `${members.length} ${members.length === 1 ? "member" : "members"}`
                   : `${filtered.length} of ${members.length}`}
               </span>
             </div>
@@ -131,19 +131,7 @@ export function MembersSettingsPage() {
                         </td>
                         <td>
                           {canManage && !self ? (
-                            <select
-                              className={table.select}
-                              value={m.role}
-                              disabled={busy}
-                              aria-label={`Role for ${m.username}`}
-                              onChange={(e) => void changeRole(m, e.target.value)}
-                            >
-                              {ROLES.map((r) => (
-                                <option key={r} value={r}>
-                                  {r}
-                                </option>
-                              ))}
-                            </select>
+                            <Select label={`Role for ${m.username}`} value={m.role} disabled={busy} onChange={(v) => void changeRole(m, v)} options={ROLES.map((r) => ({ value: r, label: r }))} />
                           ) : (
                             <div className={table.formRow}>
                               <span>{m.role}</span>
@@ -182,19 +170,7 @@ export function MembersSettingsPage() {
             />
           </FormField>
           <FormField label="Role" htmlFor="member-role">
-            <select
-              id="member-role"
-              className={table.select}
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              disabled={!org}
-            >
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
+            <Select id="member-role" label="Role" value={role} onChange={setRole} disabled={!org} options={ROLES.map((r) => ({ value: r, label: r }))} />
           </FormField>
           <div className={form.action}>
             <Button type="submit" variant="primary" loading={busy} disabled={!org}>

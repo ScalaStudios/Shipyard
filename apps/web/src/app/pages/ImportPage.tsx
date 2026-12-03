@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Button, EmptyState, Panel, StatusBadge, RunStatus } from "@shipyard/ui";
+import { Button, EmptyState, Panel, RunStatus, Select } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { PageHeader } from "../components/PageHeader";
@@ -291,21 +291,10 @@ export function ImportPage() {
           </ol>
 
           {step === "credential" ? (
-            <Panel title="Forge credential" meta={<StatusBadge status="info">{credentials.length}</StatusBadge>}>
+            <Panel title="Forge credential" count={credentials.length}>
               {credentials.length > 0 ? (
                 <div className={table.toolbar}>
-                  <select
-                    className={table.select}
-                    value={credentialID}
-                    onChange={(e) => setCredentialID(e.target.value)}
-                    aria-label="Saved credential"
-                  >
-                    {credentials.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} · {c.provider}
-                      </option>
-                    ))}
-                  </select>
+                  <Select label="Saved credential" value={credentialID} onChange={setCredentialID} options={credentials.map((c) => ({ value: c.id, label: `${c.name} · ${c.provider}` }))} />
                   <Button type="button" variant="primary" loading={busy} onClick={() => void loadRemoteOrgs()}>
                     Use credential
                   </Button>
@@ -380,13 +369,7 @@ export function ImportPage() {
 
               <form className={table.toolbar} onSubmit={createCredential} style={{ flexDirection: "column", alignItems: "stretch" }}>
                 <div className={table.formRow}>
-                  <select className={table.select} value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="Provider">
-                    {(browseProviders.length ? browseProviders : providers).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
+                  <Select label="Provider" value={provider} onChange={setProvider} options={(browseProviders.length ? browseProviders : providers).map((p) => ({ value: p.id, label: p.label }))} />
                   <input
                     className={table.input}
                     placeholder="credential name"
@@ -420,7 +403,7 @@ export function ImportPage() {
           ) : null}
 
           {step === "org" ? (
-            <Panel title="Remote organization" meta={<StatusBadge status="info">{remoteOrgs.length}</StatusBadge>}>
+            <Panel title="Remote organization" count={remoteOrgs.length}>
               {remoteOrgs.length === 0 ? (
                 <EmptyState title="No remote orgs returned" description="Enter an org/user login below if the token cannot list memberships." />
               ) : (
@@ -482,7 +465,7 @@ export function ImportPage() {
           {step === "repos" ? (
             <Panel
               title={`Repositories · ${remoteOrg}`}
-              meta={<StatusBadge status="info">{selectedRepos.length}/{repos.length}</StatusBadge>}
+              count={<>{selectedRepos.length}/{repos.length}</>}
               actions={
                 <div className={table.formRow}>
                   <input

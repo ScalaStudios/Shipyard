@@ -127,7 +127,6 @@ td.actionCol > div {
 }
 
 .input,
-.select,
 .textarea {
   height: var(--sy-control-height-default);
   padding: 0 var(--sy-space-4);
@@ -141,7 +140,6 @@ td.actionCol > div {
 }
 
 .input:hover,
-.select:hover,
 .textarea:hover {
   border-color: var(--sy-color-text-faint);
 }
@@ -157,7 +155,6 @@ td.actionCol > div {
 }
 
 .input:focus-visible,
-.select:focus-visible,
 .textarea:focus-visible {
   outline: 2px solid var(--sy-color-focus-ring);
   outline-offset: 2px;
@@ -206,3 +203,9 @@ td.actionCol > div {
   color: var(--sy-color-text-primary);
 }
 
+
+@media (max-width: 640px) {
+  .wide {
+    display: none;
+  }
+}

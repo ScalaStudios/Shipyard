@@ -15,7 +15,7 @@
 }
 
 .field input,
-.field select,
+.field button[aria-haspopup],
 .field textarea {
   width: 100%;
 }

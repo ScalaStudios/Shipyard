@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, EmptyState, Panel } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
@@ -61,7 +61,7 @@ export function ReleasesPage() {
       {!org || !project ? (
         <ProjectChooser purpose="Releases" />
       ) : (
-        <Panel title="Releases" meta={<StatusBadge status="info">{releases.length}</StatusBadge>}>
+        <Panel title="Releases" count={releases.length}>
           <form className={form.row} onSubmit={createRelease}>
             <FormField label="Version" htmlFor="release-version">
               <input

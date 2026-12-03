@@ -86,7 +86,7 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
     { type: "label", id: "orgs", label: "Organizations" },
     ...orgs.map((o) => ({ id: o.id, label: o.name, checked: o.id === org?.id, onSelect: () => setOrgID(o.id) })),
     { type: "separator", id: "s" },
-    { id: "new", label: "New organization", icon: <Icon name="add" />, onSelect: () => navigate("/projects") },
+    { id: "new", label: "New organization", icon: <Icon name="add" />, onSelect: () => navigate("/projects?new=org") },
   ];
 
   const projectItems: MenuItem[] = [

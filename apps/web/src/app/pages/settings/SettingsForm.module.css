@@ -48,7 +48,7 @@
 }
 
 .control input,
-.control select,
+.control button[aria-haspopup],
 .control textarea {
   width: 100%;
 }
@@ -89,7 +89,7 @@
 }
 
 .gridField input,
-.gridField select {
+.gridField button[aria-haspopup] {
   width: 100%;
 }
 

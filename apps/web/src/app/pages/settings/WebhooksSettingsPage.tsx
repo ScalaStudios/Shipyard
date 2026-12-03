@@ -32,7 +32,7 @@ export function WebhooksSettingsPage() {
       {!org || !project ? (
         <EmptyState title="Select a project" />
       ) : (
-        <Panel title="Recent deliveries" meta={<StatusBadge status="info">{deliveries.length}</StatusBadge>}>
+        <Panel title="Recent deliveries" count={deliveries.length}>
           {deliveries.length === 0 ? (
             <EmptyState
               title="No deliveries yet"

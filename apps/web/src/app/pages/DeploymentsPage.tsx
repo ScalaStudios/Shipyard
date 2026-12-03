@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, EmptyState, Panel, StatusBadge, RunStatus } from "@shipyard/ui";
+import { Button, EmptyState, Panel, RunStatus, Select } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
@@ -95,7 +95,7 @@ export function DeploymentsPage() {
         <ProjectChooser purpose="Environments and deployments" />
       ) : (
         <>
-          <Panel title="Environments" meta={<StatusBadge status="info">{environments.length}</StatusBadge>}>
+          <Panel title="Environments" count={environments.length}>
             <form className={form.row} onSubmit={createEnv}>
               <FormField label="Environment name" htmlFor="env-name-key" hint="Lowercase letters, numbers, and dashes.">
                 <input
@@ -156,37 +156,13 @@ export function DeploymentsPage() {
             )}
           </Panel>
 
-          <Panel title="Deployments" meta={<StatusBadge status="info">{deployments.length}</StatusBadge>}>
+          <Panel title="Deployments" count={deployments.length}>
             <form className={form.row} onSubmit={deploy}>
               <FormField label="Environment" htmlFor="deploy-env">
-                <select
-                  id="deploy-env"
-                  className={table.select}
-                  value={environmentID}
-                  onChange={(e) => setEnvironmentID(e.target.value)}
-                  required
-                >
-                  {environments.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name}
-                    </option>
-                  ))}
-                </select>
+                <Select id="deploy-env" label="Environment" value={environmentID} onChange={setEnvironmentID} options={environments.map((e) => ({ value: e.id, label: e.name }))} />
               </FormField>
               <FormField label="Release" htmlFor="deploy-release">
-                <select
-                  id="deploy-release"
-                  className={table.select}
-                  value={releaseID}
-                  onChange={(e) => setReleaseID(e.target.value)}
-                  required
-                >
-                  {releases.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.version}
-                    </option>
-                  ))}
-                </select>
+                <Select id="deploy-release" label="Release" value={releaseID} onChange={setReleaseID} options={releases.map((r) => ({ value: r.id, label: r.version }))} />
               </FormField>
               <div className={form.action}>
                 <Button type="submit" variant="primary" loading={busy} disabled={!environmentID || !releaseID}>
