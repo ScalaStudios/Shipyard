@@ -220,7 +220,17 @@ install_docker() {
   git clone --depth 1 "$SOURCE_REPO" "$tmp/src" || return 1
   docker build -t "$image" -f "$tmp/src/deploy/compose/Dockerfile.runner" "$tmp/src" || return 1
   docker rm -f "shipyard-${SHIPYARD_RUNNER_NAME}" >/dev/null 2>&1 || true
-  docker volume create shipyard-runner-data >/dev/null || return 1
+  local volume="shipyard-runner-${SHIPYARD_RUNNER_NAME}"
+  local workdir="$SHIPYARD_HOME/work/${SHIPYARD_RUNNER_NAME}"
+  local socket="${DOCKER_SOCKET:-/var/run/docker.sock}"
+  local docker_args=()
+  mkdir -p "$workdir"
+  if [ -S "$socket" ]; then
+    docker_args=(-v "$socket:/var/run/docker.sock")
+  else
+    log "No Docker socket at $socket; jobs with docker: true will not be scheduled here"
+  fi
+  docker volume create "$volume" >/dev/null || return 1
   docker run -d --restart unless-stopped \
     --name "shipyard-${SHIPYARD_RUNNER_NAME}" \
     -e SHIPYARD_URL="$SHIPYARD_URL" \
@@ -228,7 +238,10 @@ install_docker() {
     -e SHIPYARD_RUNNER_NAME="$SHIPYARD_RUNNER_NAME" \
     -e SHIPYARD_RUNNER_LABELS="$SHIPYARD_RUNNER_LABELS" \
     -e SHIPYARD_RUNNER_TOKEN_FILE=/var/lib/shipyard/runner.token \
-    -v shipyard-runner-data:/var/lib/shipyard \
+    -e SHIPYARD_WORKDIR="$workdir" \
+    -v "$volume:/var/lib/shipyard" \
+    -v "$workdir:$workdir" \
+    ${docker_args[@]+"${docker_args[@]}"} \
     --label shipyard.runner=true \
     "$image" || return 1
   log "Runner container shipyard-${SHIPYARD_RUNNER_NAME} is up"
