@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
 	"time"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/orgs"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/pipeline"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
@@ -164,6 +166,10 @@ func (s *Server) handleCancelRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.pipelines.CancelRun(r.Context(), project.ID, r.PathValue("runID")); err != nil {
+		if errors.Is(err, identity.ErrConflict) {
+			writeError(w, http.StatusConflict, "run already finished")
+			return
+		}
 		mapIdentityError(w, err)
 		return
 	}

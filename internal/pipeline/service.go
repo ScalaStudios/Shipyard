@@ -430,6 +430,13 @@ func (s *Service) CancelRun(ctx context.Context, projectID, runID string) error 
 		return err
 	}
 	if ct.RowsAffected() == 0 {
+		var exists bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pipeline_runs WHERE id = $1 AND project_id = $2)`, runID, projectID).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return identity.ErrConflict
+		}
 		return identity.ErrNotFound
 	}
 	if _, err := s.pool.Exec(ctx, `

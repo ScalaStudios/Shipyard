@@ -122,4 +122,14 @@ func TestManualRunPostsCommitStatus(t *testing.T) {
 	if posted := cancel(newer); strings.Join(posted, ",") != "error" {
 		t.Fatalf("latest canceled run posted %v, want error", posted)
 	}
+
+	for id, want := range map[string]int{newer: http.StatusConflict, "00000000-0000-0000-0000-000000000000": http.StatusNotFound} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/orgs/"+org.ID+"/projects/"+project.ID+"/runs/"+id+"/cancel", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("cancel %s: %d %s, want %d", id, rec.Code, rec.Body.String(), want)
+		}
+	}
 }
