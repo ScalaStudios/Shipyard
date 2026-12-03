@@ -23,7 +23,7 @@ func (s *Server) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	var req secretRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	if req.OrganizationID == "" {

@@ -44,7 +44,7 @@ func (s *Server) handleCreateDiscord(w http.ResponseWriter, r *http.Request) {
 	}
 	var req discordRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	row, err := s.discord.Create(r.Context(), discord.CreateInput{

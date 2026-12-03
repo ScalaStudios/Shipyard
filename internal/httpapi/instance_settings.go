@@ -117,7 +117,7 @@ type updateUserRequest struct {
 func (s *Server) handleUpdateInstanceUser(w http.ResponseWriter, r *http.Request) {
 	var req updateUserRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	username := strings.TrimSpace(req.Username)
@@ -164,7 +164,7 @@ type userPasswordRequest struct {
 func (s *Server) handleSetUserPassword(w http.ResponseWriter, r *http.Request) {
 	var req userPasswordRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	hash, err := auth.HashPassword(req.Password)
@@ -304,7 +304,7 @@ type activeRequest struct {
 func (s *Server) handleSetUserActive(w http.ResponseWriter, r *http.Request) {
 	var req activeRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	target := r.PathValue("userID")
@@ -344,7 +344,7 @@ type createUserRequest struct {
 func (s *Server) handleCreateInstanceUser(w http.ResponseWriter, r *http.Request) {
 	var req createUserRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	user, err := s.identity.CreateUser(r.Context(), req.Username, req.Email, req.DisplayName, req.Password)
@@ -369,7 +369,7 @@ type adminRequest struct {
 func (s *Server) handleSetInstanceAdmin(w http.ResponseWriter, r *http.Request) {
 	var req adminRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	target := r.PathValue("userID")
@@ -407,7 +407,7 @@ type settingRequest struct {
 func (s *Server) handleSetInstanceSetting(w http.ResponseWriter, r *http.Request) {
 	var req settingRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	if err := s.settings.Set(r.Context(), req.Key, req.Value, req.IsSecret, currentUser(r).ID); err != nil {
@@ -445,7 +445,7 @@ type authProviderRequest struct {
 func (s *Server) handleUpsertAuthProvider(w http.ResponseWriter, r *http.Request) {
 	var req authProviderRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	provider, err := s.settings.UpsertProvider(r.Context(), settings.Provider{

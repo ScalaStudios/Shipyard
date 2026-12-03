@@ -51,7 +51,7 @@ type credentialsRequest struct {
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	count, err := s.identity.UserCount(r.Context())
@@ -81,7 +81,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	login := req.Login
@@ -127,7 +127,7 @@ type createTokenRequest struct {
 func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	var req createTokenRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	user := currentUser(r)
@@ -232,7 +232,7 @@ type orgRequest struct {
 func (s *Server) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 	var req orgRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	user := currentUser(r)
@@ -285,7 +285,7 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request) {
 	orgID := org.ID
 	var req memberRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	role, ok := rbac.ParseRole(req.Role)
@@ -374,7 +374,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	var req projectRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	project, err := s.orgs.CreateProject(r.Context(), user.ID, orgID, req.Slug, req.Name, req.Description)

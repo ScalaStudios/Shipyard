@@ -5,8 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -188,7 +191,33 @@ func decodeJSON(r *http.Request, dst any) error {
 	defer r.Body.Close()
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	return dec.Decode(dst)
+	err := dec.Decode(dst)
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &typeErr) && typeErr.Field != "" {
+		return fmt.Errorf("field %s: expected %s, got %s", typeErr.Field, jsonTypeName(typeErr.Type), typeErr.Value)
+	}
+	if errors.Is(err, io.EOF) {
+		return errors.New("request body is empty")
+	}
+	if err != nil {
+		return errors.New(strings.TrimPrefix(err.Error(), "json: "))
+	}
+	return nil
+}
+
+func jsonTypeName(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Struct, reflect.Map:
+		return "object"
+	case reflect.Slice, reflect.Array:
+		return "array"
+	case reflect.Bool:
+		return "boolean"
+	case reflect.String:
+		return "string"
+	default:
+		return "number"
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -216,7 +245,7 @@ func mapIdentityError(w http.ResponseWriter, err error) {
 	case errors.Is(err, secrets.ErrNotConfigured):
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 	default:
-		if strings.Contains(err.Error(), "parse shipyard.yml") || strings.Contains(err.Error(), "pipeline must") {
+		if strings.Contains(err.Error(), "parse pipeline yaml") || strings.Contains(err.Error(), "pipeline must") {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
