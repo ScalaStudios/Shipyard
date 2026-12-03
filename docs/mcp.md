@@ -23,9 +23,22 @@ API and MCP automation authenticate with a Bearer token:
 Authorization: Bearer <api-token>
 ```
 
-Use an **unscoped** API token. Tokens carrying registry scopes (`registry:read`,
-`registry:write`) are rejected on the general API. Generate one in Settings, or
-via `POST /api/v1/me/tokens` with no scopes.
+Use a fine-grained personal access token (`sy_pat_…`) created under
+**Access tokens** in the web app. Grant only what the client calls:
+
+| Use | Permissions |
+|---|---|
+| Read-only MCP tools | `profile:read`, `projects:read`, `pipelines:read`, `runners:read` |
+| Also start and cancel runs | add `pipelines:run` |
+
+Limit the token to the organizations and projects the client works on. Each
+endpoint's required permission is listed as `x-required-permission` in
+`/api/v1/openapi.json` and on the `/docs` page. Tokens expire after 30 days by
+default and at most one year; rotate them from the token's page.
+
+Tokens created before fine-grained tokens existed keep working unchanged as
+legacy tokens with exactly the access they had before. Replace them with fine-grained
+tokens and revoke them.
 
 ## MCP server
 
@@ -38,7 +51,7 @@ go build -o shipyard-mcp ./cmd/shipyard-mcp
 It reads two environment variables:
 
 - `SHIPYARD_URL` — base URL, e.g. `https://shipyard.scala.gg`
-- `SHIPYARD_TOKEN` — an unscoped API token
+- `SHIPYARD_TOKEN` — a fine-grained personal access token
 
 Add it to an MCP client config:
 
@@ -47,7 +60,7 @@ Add it to an MCP client config:
   "mcpServers": {
     "shipyard": {
       "command": "/path/to/shipyard-mcp",
-      "env": { "SHIPYARD_URL": "https://shipyard.scala.gg", "SHIPYARD_TOKEN": "<unscoped-api-token>" }
+      "env": { "SHIPYARD_URL": "https://shipyard.scala.gg", "SHIPYARD_TOKEN": "sy_pat_…" }
     }
   }
 }
