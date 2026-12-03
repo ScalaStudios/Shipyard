@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/secrets"
 )
@@ -30,13 +31,25 @@ func (s *Server) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "organization_id required")
 		return
 	}
-	org, _, err := s.orgs.Require(r.Context(), currentUser(r).ID, req.OrganizationID, rbac.PermOrgUpdate)
+	org, _, err := s.requireOrg(r.Context(), currentUser(r).ID, req.OrganizationID, rbac.PermOrgUpdate)
 	if err != nil {
 		mapIdentityError(w, err)
 		return
 	}
+	if tok := currentToken(r); tok != nil && !tok.Legacy() && (req.ProjectID == "" || !tok.AllowsEnvironment(req.EnvironmentID) || (req.EnvironmentID == "" && len(tok.EnvironmentIDs) > 0)) {
+		if req.ProjectID == "" {
+			writeError(w, http.StatusForbidden, "personal access tokens can only write project or environment secrets")
+			return
+		}
+		writeError(w, http.StatusForbidden, "token is not allowed to write secrets for this environment")
+		return
+	}
 	if req.ProjectID != "" {
-		if _, err := s.orgs.GetProject(r.Context(), org.ID, req.ProjectID); err != nil {
+		project, err := s.orgs.GetProject(r.Context(), org.ID, req.ProjectID)
+		if err == nil && !tokenAllowsProject(r.Context(), org.ID, project.ID) {
+			err = identity.ErrNotFound
+		}
+		if err != nil {
 			mapIdentityError(w, err)
 			return
 		}
@@ -60,8 +73,13 @@ func (s *Server) handleListSecrets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "organization_id required")
 		return
 	}
-	if _, _, err := s.orgs.Require(r.Context(), currentUser(r).ID, orgID, rbac.PermOrgRead); err != nil {
+	org, _, err := s.requireOrg(r.Context(), currentUser(r).ID, orgID, rbac.PermOrgRead)
+	if err != nil {
 		mapIdentityError(w, err)
+		return
+	}
+	if tok := currentToken(r); tok != nil && !tok.Legacy() && !tok.AllProjects && (projectID == "" || !tok.AllowsProject(org.ID, projectID)) {
+		writeError(w, http.StatusForbidden, "token is limited to specific projects; pass an allowed project_id")
 		return
 	}
 	rows, err := s.pool.Query(r.Context(), `
@@ -158,7 +176,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		mapIdentityError(w, err)
 		return
 	}
-	session, expires, err := s.identity.CreateSession(r.Context(), user.ID, s.opts.SessionTTL)
+	session, expires, err := s.identity.CreateSession(r.Context(), user.ID, s.opts.SessionTTL, clientIP(r), r.UserAgent())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return

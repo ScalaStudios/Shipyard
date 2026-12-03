@@ -192,7 +192,7 @@ func (s *Server) handleGitHubAppCallback(w http.ResponseWriter, r *http.Request)
 		s.redirectImport(w, r, "", "install state does not match the signed-in user")
 		return
 	}
-	if _, _, err := s.orgs.Require(r.Context(), userID, orgID, rbac.PermOrgUpdate); err != nil {
+	if _, _, err := s.requireOrg(r.Context(), userID, orgID, rbac.PermOrgUpdate); err != nil {
 		s.redirectImport(w, r, "", "not allowed to add credentials to this organization")
 		return
 	}

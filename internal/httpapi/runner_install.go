@@ -48,7 +48,7 @@ func (s *Server) requireRunnerScope(w http.ResponseWriter, r *http.Request, orgI
 		}
 		return true
 	}
-	if _, _, err := s.orgs.Require(r.Context(), currentUser(r).ID, orgID, rbac.PermOrgUpdate); err != nil {
+	if _, _, err := s.requireOrg(r.Context(), currentUser(r).ID, orgID, rbac.PermOrgUpdate); err != nil {
 		mapIdentityError(w, err)
 		return false
 	}

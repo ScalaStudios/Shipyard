@@ -75,6 +75,7 @@ type Server struct {
 	opts            Options
 	started         time.Time
 	mux             *http.ServeMux
+	tokenFailures   *failureLimiter
 }
 
 func New(pool *pgxpool.Pool, store storage.Store, opts Options) *Server {
@@ -112,6 +113,7 @@ func New(pool *pgxpool.Pool, store storage.Store, opts Options) *Server {
 		opts:            opts,
 		started:         time.Now().UTC(),
 		mux:             http.NewServeMux(),
+		tokenFailures:   newFailureLimiter(20, time.Minute),
 	}
 	s.secrets = box
 	s.scm.SetInstallationTokenFunc(s.installationToken)
@@ -139,7 +141,21 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/me", s.requireAuth(s.handleMe))
 	s.mux.HandleFunc("POST /api/v1/me/tokens", s.requireAuth(s.handleCreateToken))
 	s.mux.HandleFunc("GET /api/v1/me/tokens", s.requireAuth(s.handleListTokens))
+	s.mux.HandleFunc("GET /api/v1/me/tokens/{tokenID}", s.requireAuth(s.handleGetToken))
+	s.mux.HandleFunc("PATCH /api/v1/me/tokens/{tokenID}", s.requireAuth(s.handleUpdateToken))
+	s.mux.HandleFunc("POST /api/v1/me/tokens/{tokenID}/rotate", s.requireAuth(s.handleRotateToken))
 	s.mux.HandleFunc("DELETE /api/v1/me/tokens/{tokenID}", s.requireAuth(s.handleRevokeToken))
+	s.mux.HandleFunc("GET /api/v1/me/sessions", s.requireAuth(s.handleListSessions))
+	s.mux.HandleFunc("DELETE /api/v1/me/sessions/{sessionID}", s.requireAuth(s.handleRevokeSession))
+	s.mux.HandleFunc("GET /api/v1/me/activity", s.requireAuth(s.handleMyActivity))
+	s.mux.HandleFunc("GET /api/v1/access/permissions", s.requireAuth(s.handleListPermissions))
+	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/audit", s.requireAuth(s.handleOrgAudit))
+	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/service-accounts", s.requireAuth(s.handleListServiceAccounts))
+	s.mux.HandleFunc("POST /api/v1/orgs/{orgID}/service-accounts", s.requireAuth(s.handleCreateServiceAccount))
+	s.mux.HandleFunc("DELETE /api/v1/orgs/{orgID}/service-accounts/{accountID}", s.requireAuth(s.handleDeleteServiceAccount))
+	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/service-accounts/{accountID}/tokens", s.requireAuth(s.handleListServiceAccountTokens))
+	s.mux.HandleFunc("POST /api/v1/orgs/{orgID}/service-accounts/{accountID}/tokens", s.requireAuth(s.handleCreateServiceAccountToken))
+	s.mux.HandleFunc("DELETE /api/v1/orgs/{orgID}/service-accounts/{accountID}/tokens/{tokenID}", s.requireAuth(s.handleRevokeServiceAccountToken))
 	s.mux.HandleFunc("PUT /api/v1/me/avatar", s.requireAuth(s.handleSetMyAvatar))
 	s.mux.HandleFunc("DELETE /api/v1/me/avatar", s.requireAuth(s.handleDeleteMyAvatar))
 	s.mux.HandleFunc("GET /api/v1/users/{userID}/avatar", s.requireAuth(s.handleGetUserAvatar))
@@ -311,12 +327,15 @@ func (s *Server) background() {
 func (s *Server) projectAccess(w http.ResponseWriter, r *http.Request, perm rbac.Permission) (orgs.Organization, orgs.Project, bool) {
 	orgID := r.PathValue("orgID")
 	projectID := r.PathValue("projectID")
-	org, _, err := s.orgs.Require(r.Context(), currentUser(r).ID, orgID, perm)
+	org, _, err := s.requireOrg(r.Context(), currentUser(r).ID, orgID, perm)
 	if err != nil {
 		mapIdentityError(w, err)
 		return orgs.Organization{}, orgs.Project{}, false
 	}
 	project, err := s.orgs.GetProject(r.Context(), org.ID, projectID)
+	if err == nil && !tokenAllowsProject(r.Context(), org.ID, project.ID) {
+		err = identity.ErrNotFound
+	}
 	if err != nil {
 		mapIdentityError(w, err)
 		return orgs.Organization{}, orgs.Project{}, false
@@ -326,7 +345,7 @@ func (s *Server) projectAccess(w http.ResponseWriter, r *http.Request, perm rbac
 
 func (s *Server) orgAccess(w http.ResponseWriter, r *http.Request, perm rbac.Permission) (orgs.Organization, bool) {
 	orgID := r.PathValue("orgID")
-	org, _, err := s.orgs.Require(r.Context(), currentUser(r).ID, orgID, perm)
+	org, _, err := s.requireOrg(r.Context(), currentUser(r).ID, orgID, perm)
 	if err != nil {
 		mapIdentityError(w, err)
 		return orgs.Organization{}, false

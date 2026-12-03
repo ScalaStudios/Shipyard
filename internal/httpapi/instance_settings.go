@@ -30,7 +30,7 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) handleListInstanceAdmins(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.pool.Query(r.Context(), `
-		SELECT id, username, email, is_admin FROM users WHERE is_active ORDER BY is_admin DESC, username
+		SELECT id, username, email, is_admin FROM users WHERE is_active AND service_account_org_id IS NULL ORDER BY is_admin DESC, username
 	`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -68,7 +68,7 @@ type instanceUser struct {
 func (s *Server) handleListInstanceUsers(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.pool.Query(r.Context(), `
 		SELECT id, username, email, display_name, is_admin, is_active, created_at
-		FROM users ORDER BY created_at
+		FROM users WHERE service_account_org_id IS NULL ORDER BY created_at
 	`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")

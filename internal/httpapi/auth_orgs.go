@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/audit"
-	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/orgs"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
 )
@@ -68,7 +67,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		mapIdentityError(w, err)
 		return
 	}
-	token, expires, err := s.identity.CreateSession(r.Context(), user.ID, s.opts.SessionTTL)
+	token, expires, err := s.identity.CreateSession(r.Context(), user.ID, s.opts.SessionTTL, clientIP(r), r.UserAgent())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
@@ -96,7 +95,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		mapIdentityError(w, err)
 		return
 	}
-	token, expires, err := s.identity.CreateSession(r.Context(), user.ID, s.opts.SessionTTL)
+	token, expires, err := s.identity.CreateSession(r.Context(), user.ID, s.opts.SessionTTL, clientIP(r), r.UserAgent())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
@@ -118,105 +117,13 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": currentUser(r)})
 }
 
-type createTokenRequest struct {
-	Name   string   `json:"name"`
-	TTL    string   `json:"ttl"`
-	Scopes []string `json:"scopes"`
-}
-
-func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
-	var req createTokenRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
-		return
-	}
-	user := currentUser(r)
-	var ttl *time.Duration
-	if req.TTL != "" {
-		d, err := time.ParseDuration(req.TTL)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid ttl")
-			return
-		}
-		ttl = &d
-	}
-	for _, sc := range req.Scopes {
-		if sc != identity.ScopeRegistryRead && sc != identity.ScopeRegistryWrite {
-			writeError(w, http.StatusBadRequest, "unknown scope: "+sc)
-			return
-		}
-	}
-	plain, prefix, expires, err := s.identity.CreateAPIToken(r.Context(), user.ID, req.Name, ttl, req.Scopes)
-	if err != nil {
-		mapIdentityError(w, err)
-		return
-	}
-	_ = s.audit.Record(r.Context(), audit.Event{ActorUserID: &user.ID, Action: "token.created", ResourceType: "api_token", ResourceID: prefix, IP: clientIP(r), UserAgent: r.UserAgent(), Metadata: map[string]any{"name": req.Name, "scopes": req.Scopes}})
-	writeJSON(w, http.StatusCreated, map[string]any{"token": plain, "prefix": prefix, "expires_at": expires, "scopes": req.Scopes})
-}
-
-type apiTokenRow struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Prefix     string     `json:"prefix"`
-	Scopes     []string   `json:"scopes"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	ExpiresAt  *time.Time `json:"expires_at"`
-}
-
-func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.pool.Query(r.Context(), `
-		SELECT id, name, token_prefix, scopes, created_at, last_used_at, expires_at
-		FROM api_tokens
-		WHERE user_id = $1 AND revoked_at IS NULL
-		ORDER BY created_at DESC
-	`, currentUser(r).ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	defer rows.Close()
-	out := []apiTokenRow{}
-	for rows.Next() {
-		var item apiTokenRow
-		if err := rows.Scan(&item.ID, &item.Name, &item.Prefix, &item.Scopes, &item.CreatedAt, &item.LastUsedAt, &item.ExpiresAt); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal error")
-			return
-		}
-		out = append(out, item)
-	}
-	if rows.Err() != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"tokens": out})
-}
-
-func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
-	user := currentUser(r)
-	tag, err := s.pool.Exec(r.Context(), `
-		UPDATE api_tokens SET revoked_at = now()
-		WHERE id::text = $1 AND user_id = $2 AND revoked_at IS NULL
-	`, r.PathValue("tokenID"), user.ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "not found")
-		return
-	}
-	_ = s.audit.Record(r.Context(), audit.Event{ActorUserID: &user.ID, Action: "token.revoked", ResourceType: "api_token", ResourceID: r.PathValue("tokenID"), IP: clientIP(r), UserAgent: r.UserAgent()})
-	writeJSON(w, http.StatusOK, map[string]any{"status": "revoked"})
-}
-
 func (s *Server) handleListOrgs(w http.ResponseWriter, r *http.Request) {
 	list, err := s.orgs.ListOrganizations(r.Context(), currentUser(r).ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	list = filterOrgsForToken(r.Context(), list)
 	if list == nil {
 		list = []orgs.Organization{}
 	}
@@ -246,7 +153,7 @@ func (s *Server) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetOrg(w http.ResponseWriter, r *http.Request) {
-	org, _, err := s.orgs.Require(r.Context(), currentUser(r).ID, r.PathValue("orgID"), rbac.PermOrgRead)
+	org, _, err := s.requireOrg(r.Context(), currentUser(r).ID, r.PathValue("orgID"), rbac.PermOrgRead)
 	if err != nil {
 		mapIdentityError(w, err)
 		return
@@ -277,7 +184,7 @@ type memberRequest struct {
 
 func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request) {
 	actor := currentUser(r)
-	org, callerRole, err := s.orgs.Require(r.Context(), actor.ID, r.PathValue("orgID"), rbac.PermOrgManageMembers)
+	org, callerRole, err := s.requireOrg(r.Context(), actor.ID, r.PathValue("orgID"), rbac.PermOrgManageMembers)
 	if err != nil {
 		mapIdentityError(w, err)
 		return
@@ -353,6 +260,7 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	list = filterProjectsForToken(r.Context(), org.ID, list)
 	if list == nil {
 		list = []orgs.Project{}
 	}

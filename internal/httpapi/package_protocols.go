@@ -31,7 +31,7 @@ func (s *Server) packageRepoAccess(w http.ResponseWriter, r *http.Request, forma
 			publicRepo = true
 		}
 	}
-	user, scopes, err := s.authenticate(r)
+	user, tok, err := s.authenticate(r)
 	if err != nil && publicRepo {
 		writeError(w, http.StatusNotFound, "not found")
 		return "", false
@@ -45,11 +45,12 @@ func (s *Server) packageRepoAccess(w http.ResponseWriter, r *http.Request, forma
 	if perm != rbac.PermProjectRead {
 		required = identity.ScopeRegistryWrite
 	}
-	if !identity.ScopeAllows(scopes, required) {
+	if tok != nil && !identity.ScopeAllows(tokenScopes(tok), required) {
 		writeError(w, http.StatusForbidden, "token missing "+required+" scope")
 		return "", false
 	}
-	org, project, err := s.orgs.RequireBySlug(r.Context(), user.ID, r.PathValue("org"), r.PathValue("project"), perm)
+	r = r.WithContext(withPrincipal(r.Context(), user, tok))
+	org, project, err := s.requireProjectBySlug(r.Context(), user.ID, r.PathValue("org"), r.PathValue("project"), perm)
 	if err != nil {
 		mapIdentityError(w, err)
 		return "", false

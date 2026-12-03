@@ -237,6 +237,7 @@ func (s *Server) handleListRunners(w http.ResponseWriter, r *http.Request) {
 		var orgIDs []string
 		var memberships []orgs.Organization
 		memberships, err = s.orgs.ListOrganizations(r.Context(), user.ID)
+		memberships = filterOrgsForToken(r.Context(), memberships)
 		if err == nil {
 			for _, org := range memberships {
 				orgIDs = append(orgIDs, org.ID)

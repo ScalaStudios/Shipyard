@@ -124,7 +124,7 @@ func (s *Server) ociRepo(w http.ResponseWriter, r *http.Request, name string, pe
 		writeOCIError(w, http.StatusBadRequest, "NAME_INVALID", "repository name must be org/project/name")
 		return "", "", false
 	}
-	_, project, err := s.orgs.RequireBySlug(r.Context(), currentUser(r).ID, parts[0], parts[1], perm)
+	_, project, err := s.requireProjectBySlug(r.Context(), currentUser(r).ID, parts[0], parts[1], perm)
 	if err != nil {
 		switch {
 		case errors.Is(err, identity.ErrNotFound):

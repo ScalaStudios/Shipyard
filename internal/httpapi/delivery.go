@@ -222,6 +222,10 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
+	if !tokenAllowsEnvironment(r.Context(), req.EnvironmentID) {
+		writeError(w, http.StatusForbidden, "token is not allowed to deploy to this environment")
+		return
+	}
 	dep, slug, err := s.releases.CreateDeployment(r.Context(), project.ID, req.EnvironmentID, req.ReleaseID, currentUser(r).ID)
 	if err != nil {
 		mapIdentityError(w, err)

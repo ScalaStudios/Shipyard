@@ -153,7 +153,7 @@ func (s *Service) ListMembers(ctx context.Context, orgID string) ([]Member, erro
 		SELECT m.user_id, u.username, u.display_name, m.role, m.created_at
 		FROM organization_members m
 		JOIN users u ON u.id = m.user_id
-		WHERE m.organization_id = $1
+		WHERE m.organization_id = $1 AND u.service_account_org_id IS NULL
 		ORDER BY m.role, u.username
 	`, orgID)
 	if err != nil {

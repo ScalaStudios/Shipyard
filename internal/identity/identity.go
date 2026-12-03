@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -118,7 +119,7 @@ func (s *Service) Authenticate(ctx context.Context, login, password string) (Use
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, username, email, display_name, is_active, is_admin, created_at, password_hash
 		FROM users
-		WHERE lower(username) = lower($1) OR lower(email) = lower($1)
+		WHERE (lower(username) = lower($1) OR lower(email) = lower($1)) AND service_account_org_id IS NULL
 	`, login).Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.IsActive, &u.IsAdmin, &u.CreatedAt, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthorized
@@ -230,17 +231,66 @@ func (s *Service) linkIdentity(ctx context.Context, userID, provider, subject st
 	return err
 }
 
-func (s *Service) CreateSession(ctx context.Context, userID string, ttl time.Duration) (token string, expiresAt time.Time, err error) {
+func (s *Service) CreateSession(ctx context.Context, userID string, ttl time.Duration, ip, userAgent string) (token string, expiresAt time.Time, err error) {
 	token, err = auth.NewToken(32)
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	expiresAt = time.Now().UTC().Add(ttl)
+	var addr any
+	if a, perr := netip.ParseAddr(ip); perr == nil {
+		addr = a.String()
+	}
+	if len(userAgent) > 400 {
+		userAgent = userAgent[:400]
+	}
 	_, err = s.pool.Exec(ctx, `
-		INSERT INTO sessions (user_id, token_hash, expires_at)
-		VALUES ($1, $2, $3)
-	`, userID, auth.HashToken(token), expiresAt)
+		INSERT INTO sessions (user_id, token_hash, expires_at, ip, user_agent)
+		VALUES ($1, $2, $3, $4, $5)
+	`, userID, auth.HashToken(token), expiresAt, addr, userAgent)
 	return token, expiresAt, err
+}
+
+type Session struct {
+	ID        string    `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	IP        string    `json:"ip"`
+	UserAgent string    `json:"user_agent"`
+	Current   bool      `json:"current"`
+}
+
+func (s *Service) ListSessions(ctx context.Context, userID, currentToken string) ([]Session, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id::text, created_at, expires_at, COALESCE(host(ip), ''), user_agent, token_hash = $2
+		FROM sessions
+		WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+		ORDER BY created_at DESC
+	`, userID, auth.HashToken(currentToken))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Session{}
+	for rows.Next() {
+		var item Session
+		if err := rows.Scan(&item.ID, &item.CreatedAt, &item.ExpiresAt, &item.IP, &item.UserAgent, &item.Current); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) RevokeSessionByID(ctx context.Context, userID, sessionID string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE sessions SET revoked_at = now() WHERE id::text = $1 AND user_id = $2 AND revoked_at IS NULL`, sessionID, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Service) UserFromSession(ctx context.Context, token string) (User, error) {
@@ -269,54 +319,6 @@ func (s *Service) RevokeSession(ctx context.Context, token string) error {
 		WHERE token_hash = $1 AND revoked_at IS NULL
 	`, auth.HashToken(token))
 	return err
-}
-
-func (s *Service) CreateAPIToken(ctx context.Context, userID, name string, ttl *time.Duration, scopes []string) (plain string, prefix string, expiresAt *time.Time, err error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return "", "", nil, fmt.Errorf("%w: name is required", ErrInvalidInput)
-	}
-	plain, err = auth.NewToken(32)
-	if err != nil {
-		return "", "", nil, err
-	}
-	prefix = auth.TokenPrefix(plain)
-	var exp any
-	if ttl != nil {
-		t := time.Now().UTC().Add(*ttl)
-		expiresAt = &t
-		exp = t
-	}
-	_, err = s.pool.Exec(ctx, `
-		INSERT INTO api_tokens (user_id, name, token_prefix, token_hash, expires_at, scopes)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, userID, name, prefix, auth.HashToken(plain), exp, normalizeScopes(scopes))
-	return plain, prefix, expiresAt, err
-}
-
-func (s *Service) UserFromAPIToken(ctx context.Context, token string) (User, []string, error) {
-	if token == "" {
-		return User{}, nil, ErrUnauthorized
-	}
-	var u User
-	var scopes []string
-	err := s.pool.QueryRow(ctx, `
-		SELECT u.id, u.username, u.email, u.display_name, u.is_active, u.is_admin, u.created_at, t.scopes
-		FROM api_tokens t
-		JOIN users u ON u.id = t.user_id
-		WHERE t.token_hash = $1
-		  AND t.revoked_at IS NULL
-		  AND (t.expires_at IS NULL OR t.expires_at > now())
-		  AND u.is_active = TRUE
-	`, auth.HashToken(token)).Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.IsActive, &u.IsAdmin, &u.CreatedAt, &scopes)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, nil, ErrUnauthorized
-	}
-	if err != nil {
-		return User{}, nil, err
-	}
-	_, _ = s.pool.Exec(ctx, `UPDATE api_tokens SET last_used_at = now() WHERE token_hash = $1`, auth.HashToken(token))
-	return u, scopes, nil
 }
 
 func isUniqueViolation(err error) bool {

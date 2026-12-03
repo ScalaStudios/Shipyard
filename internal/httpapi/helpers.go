@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/access"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/auth"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
@@ -32,24 +33,45 @@ const (
 
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		user, scopes, err := s.authenticate(r)
+		user, tok, err := s.authenticate(r)
+		if errors.Is(err, errTooManyAttempts) {
+			writeError(w, http.StatusTooManyRequests, "too many failed token attempts, retry later")
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		if len(scopes) > 0 {
+		if tok != nil && tok.Legacy() && len(tok.Scopes) > 0 {
 			writeError(w, http.StatusForbidden, "this token is scoped to the package registry")
 			return
 		}
-		ctx := context.WithValue(r.Context(), userKey, user)
-		ctx = context.WithValue(ctx, scopesKey, scopes)
-		next(w, r.WithContext(ctx))
+		if tok != nil && !tok.Legacy() {
+			perm, mapped := routePermissions[r.Pattern]
+			if !mapped {
+				writeError(w, http.StatusForbidden, "personal access tokens cannot use this endpoint")
+				return
+			}
+			if !tok.Allows(perm) {
+				writeError(w, http.StatusForbidden, "token is missing the "+string(perm)+" permission")
+				return
+			}
+			if orgID := r.PathValue("orgID"); orgID != "" && !s.tokenAllowsOrgRef(r.Context(), tok, orgID) {
+				writeError(w, http.StatusNotFound, "not found")
+				return
+			}
+			if orgWideProjectData[r.Pattern] && !tok.AllProjects {
+				writeError(w, http.StatusForbidden, "token is limited to specific projects; use the per-project endpoint")
+				return
+			}
+		}
+		next(w, r.WithContext(withPrincipal(r.Context(), user, tok)))
 	}
 }
 
 func (s *Server) requireRegistryAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		user, scopes, err := s.authenticate(r)
+		user, tok, err := s.authenticate(r)
 		if err != nil {
 			base := s.apiBaseURL(r)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="`+base+`/auth/token",service="shipyard"`)
@@ -57,9 +79,7 @@ func (s *Server) requireRegistryAuth(next http.HandlerFunc) http.HandlerFunc {
 			writeOCIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
 			return
 		}
-		ctx := context.WithValue(r.Context(), userKey, user)
-		ctx = context.WithValue(ctx, scopesKey, scopes)
-		next(w, r.WithContext(ctx))
+		next(w, r.WithContext(withPrincipal(r.Context(), user, tok)))
 	}
 }
 
@@ -81,8 +101,7 @@ func currentUser(r *http.Request) identity.User {
 }
 
 func currentScopes(r *http.Request) []string {
-	s, _ := r.Context().Value(scopesKey).([]string)
-	return s
+	return tokenScopes(currentToken(r))
 }
 
 func registryScopeOK(r *http.Request, perm rbac.Permission) bool {
@@ -98,21 +117,32 @@ func currentRunner(r *http.Request) runners.Runner {
 	return runner
 }
 
-func (s *Server) authenticate(r *http.Request) (identity.User, []string, error) {
-	if token := bearerToken(r); token != "" {
-		if user, scopes, err := s.identity.UserFromAPIToken(r.Context(), token); err == nil {
-			return user, scopes, nil
-		}
+func (s *Server) authenticate(r *http.Request) (identity.User, *identity.APIToken, error) {
+	ip := clientIP(r)
+	candidate := bearerToken(r)
+	login, pass, hasBasic := basicAuth(r)
+	if candidate == "" && hasBasic {
+		candidate = pass
 	}
-	if user, pass, ok := basicAuth(r); ok {
-		if pass != "" {
-			if u, scopes, err := s.identity.UserFromAPIToken(r.Context(), pass); err == nil {
-				return u, scopes, nil
+	if candidate != "" {
+		if s.tokenFailures.blocked(ip) {
+			return identity.User{}, nil, errTooManyAttempts
+		}
+		if user, tok, err := s.identity.ResolveAPIToken(r.Context(), candidate, ip); err == nil {
+			if !tok.Legacy() && !tok.Allows(access.InstanceAdmin) {
+				user.IsAdmin = false
+			}
+			return user, &tok, nil
+		}
+		if hasBasic && login != "" && pass != "" {
+			if u, err := s.identity.Authenticate(r.Context(), login, pass); err == nil {
+				return u, nil, nil
 			}
 		}
-		if user != "" && pass != "" {
-			if u, err := s.identity.Authenticate(r.Context(), user, pass); err == nil {
-				return u, nil, nil
+		s.tokenFailures.fail(ip)
+		if hasBasic || bearerToken(r) != "" {
+			if c, err := r.Cookie(sessionCookie); err != nil || c.Value == "" {
+				return identity.User{}, nil, identity.ErrUnauthorized
 			}
 		}
 	}
