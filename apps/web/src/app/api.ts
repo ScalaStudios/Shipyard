@@ -300,6 +300,17 @@ export type SessionInfo = {
   current: boolean;
 };
 
+export type OpenAPISchema = {
+  $ref?: string;
+  type?: string | string[];
+  properties?: Record<string, OpenAPISchema>;
+  items?: OpenAPISchema;
+  required?: string[];
+  enum?: string[];
+  description?: string;
+  example?: unknown;
+};
+
 export type AuditEvent = {
   id: string;
   occurred_at: string;
@@ -346,6 +357,7 @@ export const api = {
       body: JSON.stringify(expiresAt ? { expires_at: expiresAt } : {}),
     }),
   revokeToken: (id: string) => request<{ status: string }>(`/api/v1/me/tokens/${id}`, { method: "DELETE" }),
+  openapi: () => request<unknown>("/api/v1/openapi.json"),
   listPermissions: () => request<{ permissions: PermissionDefinition[] }>("/api/v1/access/permissions"),
   listSessions: () => request<{ sessions: SessionInfo[] }>("/api/v1/me/sessions"),
   revokeSession: (id: string) => request<{ status: string }>(`/api/v1/me/sessions/${id}`, { method: "DELETE" }),

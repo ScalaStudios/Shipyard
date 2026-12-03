@@ -25,6 +25,7 @@ import { SessionsPage } from "./pages/account/SessionsPage";
 import { ActivityPage } from "./pages/account/ActivityPage";
 import { TokensPage } from "./pages/account/tokens/TokensPage";
 import { NewTokenPage } from "./pages/account/tokens/NewTokenPage";
+import { DocsPage } from "./pages/docs/DocsPage";
 import { TokenDetailPage } from "./pages/account/tokens/TokenDetailPage";
 import { ServiceAccountsPage } from "./pages/settings/ServiceAccountsPage";
 import { AuditLogPage } from "./pages/settings/AuditLogPage";
@@ -64,6 +65,7 @@ function AuthedApp({ user, onLogout }: { user: User; onLogout: () => void }) {
           <Route path="/runners" element={<RunnersPage />} />
           <Route path="/cluster" element={<ClusterPage />} />
           <Route path="/get-started" element={<OnboardingPage />} />
+          <Route path="/docs" element={<DocsPage />} />
           <Route path="/account" element={<AccountLayout />}>
             <Route index element={<GeneralPage />} />
             <Route path="appearance" element={<AppearancePage />} />
