@@ -7,3 +7,7 @@ export { Panel } from "./components/Panel";
 export { HoldToConfirm } from "./components/HoldToConfirm";
 export { RunStatus } from "./components/RunStatus";
 export { Loader } from "./components/Loader";
+export { Icon } from "./components/Icon";
+export type { IconName, IconVariant } from "./components/Icon";
+export { Menu } from "./components/Menu";
+export type { MenuItem } from "./components/Menu";

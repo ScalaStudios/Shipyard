@@ -51,9 +51,10 @@
 }
 
 .hold-button--md {
-  height: 40px;
-  padding: 0 24px;
-  font-size: 15px;
+  height: var(--sy-control-height-default, 36px);
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .hold-button--lg {

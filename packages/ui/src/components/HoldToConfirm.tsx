@@ -26,7 +26,7 @@ export function HoldToConfirm({
       holdTime={1200}
       releaseTime={220}
       resetAfter={0}
-      radius={8}
+      radius={6}
       wave={false}
       glow={false}
       pressScale={1}

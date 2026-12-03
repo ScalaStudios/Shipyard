@@ -23,6 +23,7 @@
     "typescript": "^5.8.2"
   },
   "dependencies": {
+    "iconsax-reactjs": "0.0.8",
     "motion": "^14.6.0"
   }
 }
