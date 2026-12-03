@@ -90,11 +90,11 @@ func forgeAPIBase(cred ForgeCredential) string {
 	base := strings.TrimRight(cred.BaseURL, "/")
 	family := Family(cred.Provider)
 	if family == "github" {
-		if base == "" || base == "https://github.com" {
+		if base == "" || strings.Contains(base, "//github.com") || strings.Contains(base, "//api.github.com") {
 			return "https://api.github.com"
 		}
-		if strings.HasSuffix(base, "/api/v3") {
-			return base
+		if i := strings.Index(base, "/api/v3"); i >= 0 {
+			return base[:i+len("/api/v3")]
 		}
 		return base + "/api/v3"
 	}

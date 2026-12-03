@@ -28,3 +28,22 @@ func TestGetRemoteRepoReadsForgeMetadata(t *testing.T) {
 		t.Fatal("expected error for inaccessible repo")
 	}
 }
+
+func TestForgeAPIBaseGitHub(t *testing.T) {
+	cases := map[string]string{
+		"":                                       "https://api.github.com",
+		"https://github.com":                     "https://api.github.com",
+		"https://api.github.com":                 "https://api.github.com",
+		"https://api.github.com/":                "https://api.github.com",
+		"https://api.github.com/api/v3/user/org": "https://api.github.com",
+		"https://github.com/SPNFamily":           "https://api.github.com",
+		"https://ghe.example.com/api/v3/user":    "https://ghe.example.com/api/v3",
+		"https://ghe.example.com":                "https://ghe.example.com/api/v3",
+		"https://ghe.example.com/api/v3":         "https://ghe.example.com/api/v3",
+	}
+	for in, want := range cases {
+		if got := forgeAPIBase(ForgeCredential{Provider: "github", BaseURL: in}); got != want {
+			t.Errorf("forgeAPIBase(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
