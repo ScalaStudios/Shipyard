@@ -116,7 +116,7 @@ func (s *Server) handleListRemoteOrgs(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.scm.ListRemoteOrgs(r.Context(), cred)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeError(w, http.StatusFailedDependency, err.Error())
 		return
 	}
 	if list == nil {
@@ -141,7 +141,7 @@ func (s *Server) handleListRemoteRepos(w http.ResponseWriter, r *http.Request) {
 	includeArchived := q.Get("include_archived") == "true" || q.Get("include_archived") == "1"
 	list, err := s.scm.ListRemoteRepos(r.Context(), cred, q.Get("org"), q.Get("q"), page, limit, includeArchived)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeError(w, http.StatusFailedDependency, err.Error())
 		return
 	}
 	if list == nil {

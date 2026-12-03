@@ -87,7 +87,7 @@ func (s *Server) handleTestDiscord(w http.ResponseWriter, r *http.Request) {
 			mapIdentityError(w, err)
 			return
 		}
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeError(w, http.StatusFailedDependency, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "sent"})

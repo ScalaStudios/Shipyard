@@ -67,7 +67,7 @@ func (s *Server) handleGitHubAppInstallations(w http.ResponseWriter, r *http.Req
 	}
 	list, err := githubapp.ListInstallations(r.Context(), cfg)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeError(w, http.StatusFailedDependency, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"installations": list})
@@ -121,7 +121,7 @@ func (s *Server) handleGitHubAppLink(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.githubAppConfig(r.Context())
 	if _, _, err := githubapp.InstallationToken(r.Context(), cfg, installationID); err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+		writeError(w, http.StatusFailedDependency, err.Error())
 		return
 	}
 	cred, err := s.scm.UpsertCredential(r.Context(), scm.CreateCredentialInput{
