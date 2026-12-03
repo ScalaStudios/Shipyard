@@ -83,8 +83,43 @@ func TestManualRunPostsCommitStatus(t *testing.T) {
 	s.maybeNotifyRunFinished(out.Run.ID)
 
 	mu.Lock()
-	defer mu.Unlock()
-	if strings.Join(states, ",") != "pending,success" {
-		t.Fatalf("commit statuses posted: %v", states)
+	got := strings.Join(states, ",")
+	states = nil
+	mu.Unlock()
+	if got != "pending,success" {
+		t.Fatalf("commit statuses posted: %v", got)
+	}
+
+	start := func() string {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/orgs/"+org.ID+"/projects/"+project.ID+"/pipelines/"+def.ID+"/runs", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		var run struct{ Run struct{ ID string } }
+		if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &run) != nil {
+			t.Fatalf("start run: %d %s", rec.Code, rec.Body.String())
+		}
+		return run.Run.ID
+	}
+	cancel := func(id string) []string {
+		if _, err := s.pool.Exec(ctx, `UPDATE pipeline_runs SET status = 'canceled' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		states = nil
+		mu.Unlock()
+		s.maybeNotifyRunFinished(id)
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), states...)
+	}
+
+	older := start()
+	newer := start()
+	if posted := cancel(older); len(posted) != 0 {
+		t.Fatalf("superseded canceled run posted %v over the newer run's status", posted)
+	}
+	if posted := cancel(newer); strings.Join(posted, ",") != "error" {
+		t.Fatalf("latest canceled run posted %v, want error", posted)
 	}
 }

@@ -401,6 +401,9 @@ func (s *Server) maybeNotifyRunFinished(runID string) {
 	if info.ConnectionID == "" {
 		return
 	}
+	if info.Status == "canceled" && s.pipelines.SupersededOnCommit(ctx, info.RunID) {
+		return
+	}
 	conn, err := s.scm.GetByID(ctx, info.ConnectionID)
 	if err != nil {
 		return

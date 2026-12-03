@@ -354,6 +354,18 @@ func (s *Service) GetRunForOrg(ctx context.Context, orgID, runID string) (OrgRun
 	return r, err
 }
 
+func (s *Service) SupersededOnCommit(ctx context.Context, runID string) bool {
+	var newer bool
+	_ = s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM pipeline_runs n JOIN pipeline_runs r ON r.id = $1
+			WHERE n.project_id = r.project_id AND n.git_sha = r.git_sha AND r.git_sha <> ''
+			  AND n.id <> r.id AND n.created_at > r.created_at
+		)
+	`, runID).Scan(&newer)
+	return newer
+}
+
 func (s *Service) GetRun(ctx context.Context, projectID, runID string) (Run, error) {
 	var r Run
 	err := s.pool.QueryRow(ctx, `

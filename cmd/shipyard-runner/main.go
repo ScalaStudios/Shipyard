@@ -227,13 +227,17 @@ func runJob(ctx context.Context, client *http.Client, serverURL, token string, j
 	steps := fetchSteps(client, serverURL, token, job.ID)
 	failed := false
 	stopped := false
+	failure := ""
+	lastStep := ""
 	for _, step := range steps {
+		lastStep = step.ID
 		_ = postJSON(client, serverURL+"/api/v1/runner/steps/"+step.ID+"/status", token, map[string]any{"status": "running"})
 		code, err := execStep(jobCtx, client, serverURL, token, job, ws, step, secretVals)
 		status := "succeeded"
 		if err != nil || code != 0 {
 			status = "failed"
 			failed = true
+			failure = stepFailure(step, code, err, secretVals)
 		}
 		if jobCtx.Err() != nil {
 			status = "canceled"
@@ -260,6 +264,10 @@ func runJob(ctx context.Context, client *http.Client, serverURL, token string, j
 		errMsg = "runner stopped"
 	case failed:
 		final = "failed"
+		errMsg = failure
+	}
+	if errMsg != "" && lastStep != "" {
+		_ = appendLog(client, serverURL, token, job.ID, lastStep, "system", "Job failed: "+errMsg, secretVals)
 	}
 	payload := map[string]any{"lease_id": job.LeaseID, "status": final}
 	if errMsg != "" {
@@ -271,6 +279,24 @@ func runJob(ctx context.Context, client *http.Client, serverURL, token string, j
 	if os.Getenv("SHIPYARD_KEEP_WORKSPACE") != "true" {
 		_ = os.RemoveAll(ws)
 	}
+}
+
+func stepFailure(st step, code int, err error, secrets []string) string {
+	name := st.Name
+	if name == "" {
+		name = st.Uses
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			return fmt.Sprintf("step %q was killed by signal %s", name, status.Signal())
+		}
+		return fmt.Sprintf("step %q exited with code %d", name, exitErr.ExitCode())
+	}
+	if err != nil {
+		return mask.Line(fmt.Sprintf("step %q failed: %s", name, err.Error()), secrets)
+	}
+	return fmt.Sprintf("step %q exited with code %d", name, code)
 }
 
 func renewLease(client *http.Client, serverURL, token string, job leaseJobResp) (string, bool) {
