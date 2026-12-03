@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"strings"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 )
 
 func RegisterWebhook(ctx context.Context, cred ForgeCredential, owner, repo, hookURL, secret string) error {
@@ -64,14 +64,6 @@ func postJSON(ctx context.Context, endpoint, token string, body []byte) error {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	resp, err := forgeClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(raw)))
-	}
-	return nil
+	_, err = egress.Do(forgeClient, req, "forge api")
+	return err
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 )
 
@@ -40,6 +41,8 @@ type CreateCredentialInput struct {
 
 const KindGitHubApp = "github_app_install"
 
+var ErrInstallationClaimed = errors.New("installation is already linked to another organization")
+
 func (s *Service) SetInstallationTokenFunc(fn func(ctx context.Context, installationID string) (string, error)) {
 	s.installationToken = fn
 }
@@ -67,6 +70,9 @@ func (s *Service) CreateCredential(ctx context.Context, in CreateCredentialInput
 	}
 	if base == "" {
 		return ForgeCredential{}, fmt.Errorf("%w: base_url required", identity.ErrInvalidInput)
+	}
+	if err := egress.Forge.CheckURL(ctx, base); err != nil {
+		return ForgeCredential{}, fmt.Errorf("%w: base_url %w", identity.ErrInvalidInput, err)
 	}
 	sealed, err := s.secrets.SealString(token)
 	if err != nil {
@@ -109,6 +115,56 @@ func (s *Service) UpsertCredential(ctx context.Context, in CreateCredentialInput
 		strings.ToLower(strings.TrimSpace(in.Kind)), base, sealed, strings.TrimSpace(in.InstallationID),
 	).Scan(&c.ID, &c.OrganizationID, &c.Provider, &c.Kind, &c.Name, &c.BaseURL, &c.CreatedAt, &c.UpdatedAt, &c.HasToken, &c.CreatedBy)
 	return c, err
+}
+
+func (s *Service) LinkInstallation(ctx context.Context, orgID, installationID, actorID string, takeover bool) (ForgeCredential, []string, error) {
+	sealed, err := s.secrets.SealString("")
+	if err != nil {
+		return ForgeCredential{}, nil, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ForgeCredential{}, nil, err
+	}
+	defer tx.Rollback(ctx)
+	var previous []string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(array_agg(DISTINCT organization_id::text), '{}') FROM scm_connections
+		WHERE installation_id = $1 AND organization_id <> $2
+	`, installationID, orgID).Scan(&previous); err != nil {
+		return ForgeCredential{}, nil, err
+	}
+	if len(previous) > 0 && !takeover {
+		return ForgeCredential{}, nil, ErrInstallationClaimed
+	}
+	if len(previous) > 0 {
+		if _, err := tx.Exec(ctx, `
+			UPDATE scm_connections SET installation_id = '', updated_at = now()
+			WHERE installation_id = $1 AND organization_id <> $2
+		`, installationID, orgID); err != nil {
+			return ForgeCredential{}, nil, err
+		}
+	}
+	var c ForgeCredential
+	err = tx.QueryRow(ctx, `
+		INSERT INTO forge_credentials (organization_id, provider, kind, name, base_url, access_token, installation_id, created_by)
+		VALUES ($1, 'github', $2, $3, 'https://github.com', $4, $5, $6)
+		ON CONFLICT (installation_id) WHERE installation_id <> '' DO UPDATE SET updated_at = now()
+		WHERE forge_credentials.organization_id = EXCLUDED.organization_id
+		RETURNING id, organization_id, provider, kind, name, base_url, created_at, updated_at,
+		          access_token <> '', COALESCE(created_by::text,''), installation_id
+	`, orgID, KindGitHubApp, "github-app-"+installationID, sealed, installationID, nullIfEmpty(actorID),
+	).Scan(&c.ID, &c.OrganizationID, &c.Provider, &c.Kind, &c.Name, &c.BaseURL, &c.CreatedAt, &c.UpdatedAt, &c.HasToken, &c.CreatedBy, &c.InstallationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ForgeCredential{}, nil, ErrInstallationClaimed
+	}
+	if err != nil && strings.Contains(err.Error(), "SQLSTATE 23505") {
+		return ForgeCredential{}, nil, identity.ErrConflict
+	}
+	if err != nil {
+		return ForgeCredential{}, nil, err
+	}
+	return c, previous, tx.Commit(ctx)
 }
 
 func (s *Service) ListCredentials(ctx context.Context, orgID string) ([]ForgeCredential, error) {
@@ -167,13 +223,11 @@ func (s *Service) GetCredential(ctx context.Context, orgID, id string) (ForgeCre
 	return c, nil
 }
 
-func (s *Service) DeleteCredential(ctx context.Context, orgID, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM forge_credentials WHERE organization_id = $1 AND id = $2`, orgID, id)
-	if err != nil {
-		return err
+func (s *Service) DeleteCredential(ctx context.Context, orgID, id string) (string, error) {
+	var installationID string
+	err := s.pool.QueryRow(ctx, `DELETE FROM forge_credentials WHERE organization_id = $1 AND id = $2 RETURNING installation_id`, orgID, id).Scan(&installationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", identity.ErrNotFound
 	}
-	if tag.RowsAffected() == 0 {
-		return identity.ErrNotFound
-	}
-	return nil
+	return installationID, err
 }

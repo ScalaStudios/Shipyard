@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -44,6 +45,8 @@ type Service struct {
 	pool *pgxpool.Pool
 }
 
+var uuidShaped = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 func New(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool}
 }
@@ -54,6 +57,9 @@ func (s *Service) CreateOrganization(ctx context.Context, actorID, slug, name, d
 	description = strings.TrimSpace(description)
 	if slug == "" || name == "" {
 		return Organization{}, fmt.Errorf("%w: slug and name are required", identity.ErrInvalidInput)
+	}
+	if uuidShaped.MatchString(slug) {
+		return Organization{}, fmt.Errorf("%w: slug cannot be a UUID", identity.ErrInvalidInput)
 	}
 
 	tx, err := s.pool.Begin(ctx)

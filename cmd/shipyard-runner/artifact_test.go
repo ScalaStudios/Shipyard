@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -66,5 +67,38 @@ func TestUploadArtifactTarsDirectory(t *testing.T) {
 	}
 	if code := upload("../outside"); code == 0 {
 		t.Fatal("path escaping the workspace was accepted")
+	}
+}
+
+func TestUploadArtifactStaysInsideTheWorkspace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need extra privileges")
+	}
+	uploaded := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/artifacts") {
+			uploaded++
+			w.WriteHeader(http.StatusCreated)
+		}
+	}))
+	defer srv.Close()
+	state := t.TempDir()
+	if err := os.WriteFile(filepath.Join(state, "runner.token"), []byte("sy_runner_secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ws := t.TempDir()
+	for link, target := range map[string]string{"token": filepath.Join(state, "runner.token"), "state": state} {
+		if err := os.Symlink(target, filepath.Join(ws, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"token", "state", "state/runner.token"} {
+		st := step{ID: "s", With: map[string]any{"name": "loot", "path": path}}
+		if code, _ := execUploadArtifact(context.Background(), srv.Client(), srv.URL, "tok", "job", ws, st, nil); code == 0 {
+			t.Errorf("uploaded %q, which resolves outside the workspace", path)
+		}
+	}
+	if uploaded != 0 {
+		t.Errorf("server received %d uploads", uploaded)
 	}
 }

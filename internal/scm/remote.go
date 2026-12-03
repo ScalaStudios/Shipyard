@@ -5,15 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 )
 
-var forgeClient = &http.Client{Timeout: 30 * time.Second}
+var forgeClient = egress.Forge.Client(30 * time.Second)
 
 type RemoteOrg struct {
 	Login       string `json:"login"`
@@ -114,14 +115,9 @@ func doJSON(ctx context.Context, method, endpoint, token string, out any) error 
 	if strings.Contains(endpoint, "api.github.com") || strings.Contains(endpoint, "/api/v3/") {
 		req.Header.Set("Accept", "application/vnd.github+json")
 	}
-	resp, err := forgeClient.Do(req)
+	body, err := egress.Do(forgeClient, req, "forge api")
 	if err != nil {
 		return err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("forge api %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
 	if out == nil {
 		return nil
@@ -352,4 +348,70 @@ func listGitHubAppRepos(ctx context.Context, cred ForgeCredential, org, query st
 		})
 	}
 	return out, nil
+}
+
+func RefPointsTo(ctx context.Context, conn Connection, ref, sha string) (bool, error) {
+	if conn.AccessToken == "" || sha == "" {
+		return false, nil
+	}
+	name, ok := strings.CutPrefix(ref, "refs/")
+	if !ok || strings.Contains(name, "..") {
+		return false, nil
+	}
+	switch Family(conn.Provider) {
+	case "gitlab":
+		branch, ok := strings.CutPrefix(name, "heads/")
+		if !ok {
+			return false, nil
+		}
+		var b struct {
+			Commit struct {
+				ID string `json:"id"`
+			} `json:"commit"`
+		}
+		endpoint := strings.TrimRight(conn.BaseURL, "/") + "/api/v4/projects/" + url.PathEscape(conn.RepoOwner+"/"+conn.RepoName) + "/repository/branches/" + url.PathEscape(branch)
+		if err := doJSON(ctx, http.MethodGet, endpoint, conn.AccessToken, &b); err != nil {
+			return false, err
+		}
+		return strings.EqualFold(b.Commit.ID, sha), nil
+	case "github", "gitea":
+	default:
+		return false, nil
+	}
+	repo := forgeAPIBase(ForgeCredential{Provider: conn.Provider, BaseURL: conn.BaseURL}) + "/repos/" + url.PathEscape(conn.RepoOwner) + "/" + url.PathEscape(conn.RepoName)
+	list := "/git/refs/"
+	if Family(conn.Provider) == "github" {
+		list = "/git/matching-refs/"
+	}
+	var refs []struct {
+		Ref    string `json:"ref"`
+		Object struct {
+			SHA  string `json:"sha"`
+			Type string `json:"type"`
+		} `json:"object"`
+	}
+	if err := doJSON(ctx, http.MethodGet, repo+list+(&url.URL{Path: name}).EscapedPath(), conn.AccessToken, &refs); err != nil {
+		return false, err
+	}
+	for _, r := range refs {
+		if r.Ref != ref {
+			continue
+		}
+		if strings.EqualFold(r.Object.SHA, sha) {
+			return true, nil
+		}
+		if r.Object.Type != "tag" {
+			return false, nil
+		}
+		var tag struct {
+			Object struct {
+				SHA string `json:"sha"`
+			} `json:"object"`
+		}
+		if err := doJSON(ctx, http.MethodGet, repo+"/git/tags/"+url.PathEscape(r.Object.SHA), conn.AccessToken, &tag); err != nil {
+			return false, err
+		}
+		return strings.EqualFold(tag.Object.SHA, sha), nil
+	}
+	return false, nil
 }

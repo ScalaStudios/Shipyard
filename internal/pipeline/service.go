@@ -78,7 +78,7 @@ func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool}
 }
 
-func (s *Service) UpsertDefinition(ctx context.Context, projectID, actorID, slug, yamlSource string) (Definition, error) {
+func (s *Service) UpsertDefinition(ctx context.Context, projectID, actorID, slug, yamlSource string, trust ...Trust) (Definition, error) {
 	slug = strings.ToLower(strings.TrimSpace(slug))
 	if slug == "" {
 		return Definition{}, fmt.Errorf("%w: slug required", identity.ErrInvalidInput)
@@ -95,15 +95,16 @@ func (s *Service) UpsertDefinition(ctx context.Context, projectID, actorID, slug
 
 	var d Definition
 	err = s.pool.QueryRow(ctx, `
-		INSERT INTO pipeline_definitions (project_id, name, slug, yaml_source, parsed, created_by)
-		VALUES ($1,$2,$3,$4,$5::jsonb,$6)
+		INSERT INTO pipeline_definitions (project_id, name, slug, yaml_source, parsed, created_by, protected_editor)
+		VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)
 		ON CONFLICT (project_id, slug) DO UPDATE
 		SET name = EXCLUDED.name,
 		    yaml_source = EXCLUDED.yaml_source,
 		    parsed = EXCLUDED.parsed,
+		    protected_editor = EXCLUDED.protected_editor,
 		    updated_at = now()
 		RETURNING id, project_id, name, slug, yaml_source, created_at
-	`, projectID, name, slug, yamlSource, string(raw), actorID).
+	`, projectID, name, slug, yamlSource, string(raw), actorID, len(trust) > 0 && trust[0].CanEditProtected()).
 		Scan(&d.ID, &d.ProjectID, &d.Name, &d.Slug, &d.YAML, &d.CreatedAt)
 	return d, err
 }
@@ -152,12 +153,23 @@ func (s *Service) GetDefinitionBySlug(ctx context.Context, projectID, slug strin
 	return d, err
 }
 
-func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, actorID, triggerType, event, gitRef, gitSHA string) (Run, error) {
-	def, err := s.GetDefinition(ctx, projectID, pipelineID)
+func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, actorID, triggerType, event, gitRef, gitSHA string, trust ...Trust) (Run, error) {
+	var t Trust
+	if len(trust) > 0 {
+		t = trust[0]
+	}
+	var source string
+	var protectedEditor bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT yaml_source, protected_editor FROM pipeline_definitions WHERE id = $1 AND project_id = $2
+	`, pipelineID, projectID).Scan(&source, &protectedEditor)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Run{}, identity.ErrNotFound
+	}
 	if err != nil {
 		return Run{}, err
 	}
-	doc, err := Parse(def.YAML)
+	doc, err := Parse(source)
 	if err != nil {
 		return Run{}, err
 	}
@@ -191,10 +203,12 @@ func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, ac
 	err = tx.QueryRow(ctx, `
 		INSERT INTO pipeline_runs (
 			pipeline_id, project_id, organization_id, number, status, trigger_type,
-			triggered_by, git_ref, git_sha, event, queued_at
-		) VALUES ($1,$2,$3,$4,'queued',$5,NULLIF($6,'')::uuid,$7,$8,$9,now())
+			triggered_by, git_ref, git_sha, event, queued_at,
+			untrusted, protected_authorized, trigger_environment_ids
+		) VALUES ($1,$2,$3,$4,'queued',$5,NULLIF($6,'')::uuid,$7,$8,$9,now(),$10,$11,$12::uuid[])
 		RETURNING id, pipeline_id, project_id, organization_id, number, status, trigger_type, git_ref, git_sha, created_at
-	`, pipelineID, projectID, orgID, number, triggerType, actorID, gitRef, gitSHA, event).
+	`, pipelineID, projectID, orgID, number, triggerType, actorID, gitRef, gitSHA, event,
+		t.Untrusted, protectedEditor && t.ProtectedAuthority && event != "pull_request", append([]string{}, t.EnvironmentIDs...)).
 		Scan(&run.ID, &run.PipelineID, &run.ProjectID, &run.OrganizationID, &run.Number, &run.Status, &run.TriggerType, &run.GitRef, &run.GitSHA, &run.CreatedAt)
 	if err != nil {
 		return Run{}, err
@@ -218,14 +232,18 @@ func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, ac
 		if labels == nil {
 			labels = []string{}
 		}
+		spec, err := json.Marshal(job)
+		if err != nil {
+			return Run{}, err
+		}
 		var jobID string
 		err = tx.QueryRow(ctx, `
-			INSERT INTO jobs (run_id, name, status, needs, runner_labels, concurrency_group, error_message, queued_at, finished_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,
+			INSERT INTO jobs (run_id, name, status, needs, runner_labels, concurrency_group, error_message, spec, queued_at, finished_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,
 			        CASE WHEN $3 = 'queued' THEN now() ELSE NULL END,
 			        CASE WHEN $3 = 'skipped' THEN now() ELSE NULL END)
 			RETURNING id
-		`, run.ID, name, status, needs, labels, job.Concurrency, skipReason).Scan(&jobID)
+		`, run.ID, name, status, needs, labels, job.Concurrency, skipReason, string(spec)).Scan(&jobID)
 		if err != nil {
 			return Run{}, err
 		}

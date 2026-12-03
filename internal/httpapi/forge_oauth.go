@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/auth"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/scm"
 )
@@ -28,17 +29,18 @@ func (s *Server) handleForgeOAuthStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "forge oauth not configured")
 		return
 	}
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || c.Value == "" {
+		writeError(w, http.StatusForbidden, "connecting a forge account requires a browser session")
+		return
+	}
 	provider := scm.NormalizeProvider(r.PathValue("provider"))
-	authURL, _, err := s.forgeOAuth.AuthURLFor(provider, org.ID+"|"+currentUser(r).ID)
+	authURL, _, err := s.forgeOAuth.AuthURLFor(provider, org.ID+"|"+currentUser(r).ID+"|"+auth.HashToken(c.Value))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "unknown forge oauth provider")
 		return
 	}
-	if r.URL.Query().Get("redirect") == "false" {
-		writeJSON(w, http.StatusOK, map[string]any{"authorize_url": authURL})
-		return
-	}
-	http.Redirect(w, r, authURL, http.StatusFound)
+	writeJSON(w, http.StatusOK, map[string]any{"authorize_url": authURL})
 }
 
 func (s *Server) handleForgeOAuthCallback(w http.ResponseWriter, r *http.Request) {
@@ -58,11 +60,13 @@ func (s *Server) handleForgeOAuthCallback(w http.ResponseWriter, r *http.Request
 		s.redirectImport(w, r, "", err.Error())
 		return
 	}
-	orgID, userID, _ := strings.Cut(result.StateData, "|")
-	if orgID == "" || userID == "" || userID != currentUser(r).ID {
+	parts := strings.Split(result.StateData, "|")
+	c, cookieErr := r.Cookie(sessionCookie)
+	if len(parts) != 3 || cookieErr != nil || parts[1] != currentUser(r).ID || parts[2] != auth.HashToken(c.Value) {
 		s.redirectImport(w, r, "", "oauth state does not match the signed-in user")
 		return
 	}
+	orgID, userID := parts[0], parts[1]
 	if _, _, err := s.requireOrg(r.Context(), userID, orgID, rbac.PermOrgUpdate); err != nil {
 		s.redirectImport(w, r, "", "not allowed to add credentials to this organization")
 		return

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -26,6 +27,7 @@ func main() {
 	}
 
 	log := logging.New(cfg.LogLevel)
+	slog.SetDefault(log)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -83,15 +85,18 @@ func main() {
 	}
 
 	opts := httpapi.Options{
-		AllowRegister: cfg.AllowRegister,
-		SessionTTL:    cfg.SessionTTL,
-		NodeID:        cfg.NodeID,
-		SecretsKey:    cfg.SecretsKey,
-		WebhookSecret: cfg.WebhookSecret,
-		PublicURL:     cfg.PublicURL,
-		APIURL:        cfg.APIURL,
-		OIDC:          cfg.OIDCProviders,
-		ForgeOAuth:    cfg.ForgeOAuthProviders,
+		AllowRegister:  cfg.AllowRegister,
+		SessionTTL:     cfg.SessionTTL,
+		NodeID:         cfg.NodeID,
+		SecretsKey:     cfg.SecretsKey,
+		WebhookSecret:  cfg.WebhookSecret,
+		PublicURL:      cfg.PublicURL,
+		APIURL:         cfg.APIURL,
+		OIDC:           cfg.OIDCProviders,
+		ForgeOAuth:     cfg.ForgeOAuthProviders,
+		TrustedProxies: cfg.TrustedProxies,
+		ClientIPHeader: cfg.ClientIPHeader,
+		DevCORS:        cfg.DevCORS,
 	}
 	api := httpapi.New(pool, store, opts)
 	server := &http.Server{

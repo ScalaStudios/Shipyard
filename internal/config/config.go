@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -38,6 +39,9 @@ type Config struct {
 	OIDCProviderName     string
 	OIDCProviders        []oidc.ProviderConfig
 	ForgeOAuthProviders  []oidc.ProviderConfig
+	TrustedProxies       []netip.Prefix
+	ClientIPHeader       string
+	DevCORS              bool
 }
 
 func Load() (Config, error) {
@@ -67,6 +71,8 @@ func Load() (Config, error) {
 		OIDCClientSecret:     os.Getenv("SHIPYARD_OIDC_CLIENT_SECRET"),
 		OIDCRedirectURL:      envOr("SHIPYARD_OIDC_REDIRECT_URL", "http://127.0.0.1:8080/api/v1/auth/oidc/primary/callback"),
 		OIDCProviderName:     envOr("SHIPYARD_OIDC_PROVIDER", "primary"),
+		ClientIPHeader:       strings.TrimSpace(envOr("SHIPYARD_CLIENT_IP_HEADER", "X-Forwarded-For")),
+		DevCORS:              envBool("SHIPYARD_DEV_CORS", false),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -84,6 +90,12 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("SHIPYARD_S3_BUCKET is required when storage backend is s3")
 		}
 	}
+
+	proxies, err := parseTrustedProxies(os.Getenv("SHIPYARD_TRUSTED_PROXIES"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.TrustedProxies = proxies
 
 	cfg.OIDCProviders = loadOIDCProviders(cfg)
 	cfg.ForgeOAuthProviders = loadForgeOAuthProviders(cfg)
@@ -216,6 +228,25 @@ func loadForgeOAuthProviders(cfg Config) []oidc.ProviderConfig {
 		})
 	}
 	return out
+}
+
+func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if addr, err := netip.ParseAddr(entry); err == nil {
+			entry = fmt.Sprintf("%s/%d", entry, addr.BitLen())
+		}
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return nil, fmt.Errorf("SHIPYARD_TRUSTED_PROXIES: %w", err)
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
 }
 
 func forgeScopes(key string, fallback []string) []string {

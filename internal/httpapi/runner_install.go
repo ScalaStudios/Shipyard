@@ -15,6 +15,7 @@ type runnerInstallRequest struct {
 	TTL            string `json:"ttl"`
 	Name           string `json:"name"`
 	Labels         string `json:"labels"`
+	Untrusted      bool   `json:"untrusted"`
 }
 
 func (s *Server) apiBaseURL(r *http.Request) string {
@@ -40,19 +41,20 @@ func (s *Server) apiBaseURL(r *http.Request) string {
 	return "http://127.0.0.1:8080"
 }
 
-func (s *Server) requireRunnerScope(w http.ResponseWriter, r *http.Request, orgID string) bool {
-	if orgID == "" {
+func (s *Server) requireRunnerScope(w http.ResponseWriter, r *http.Request, orgRef string) (string, bool) {
+	if orgRef == "" {
 		if !currentUser(r).IsAdmin {
 			writeError(w, http.StatusForbidden, "organization_id required")
-			return false
+			return "", false
 		}
-		return true
+		return "", true
 	}
-	if _, _, err := s.requireOrg(r.Context(), currentUser(r).ID, orgID, rbac.PermOrgUpdate); err != nil {
+	org, _, err := s.requireOrg(r.Context(), currentUser(r).ID, orgRef, rbac.PermOrgUpdate)
+	if err != nil {
 		mapIdentityError(w, err)
-		return false
+		return "", false
 	}
-	return true
+	return org.ID, true
 }
 
 func (s *Server) handleCreateRunnerInstall(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +66,8 @@ func (s *Server) handleCreateRunnerInstall(w http.ResponseWriter, r *http.Reques
 			ttl = d
 		}
 	}
-	if !s.requireRunnerScope(w, r, req.OrganizationID) {
+	orgID, ok := s.requireRunnerScope(w, r, req.OrganizationID)
+	if !ok {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -80,11 +83,12 @@ func (s *Server) handleCreateRunnerInstall(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	token, expires, err := s.runners.CreateRegistrationToken(r.Context(), req.OrganizationID, currentUser(r).ID, ttl)
+	token, expires, err := s.runners.CreateRegistrationToken(r.Context(), orgID, currentUser(r).ID, ttl, req.Untrusted)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
+		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "runner.install_token_created", "organization", orgID, orgID, map[string]any{"name": name, "labels": labels, "expires_at": expires, "untrusted": req.Untrusted})
 
 	apiURL := s.apiBaseURL(r)
 	q := url.Values{}
@@ -225,10 +229,11 @@ install_docker() {
   local socket="${DOCKER_SOCKET:-/var/run/docker.sock}"
   local docker_args=()
   mkdir -p "$workdir"
-  if [ -S "$socket" ]; then
+  if [ "${SHIPYARD_MOUNT_DOCKER_SOCKET:-}" = "true" ] && [ -S "$socket" ]; then
+    log "Mounting $socket: every job on this runner can take over this host"
     docker_args=(-v "$socket:/var/run/docker.sock")
   else
-    log "No Docker socket at $socket; jobs with docker: true will not be scheduled here"
+    log "Docker socket not mounted; jobs with docker: true will not be scheduled here (SHIPYARD_MOUNT_DOCKER_SOCKET=true mounts it and gives every job root on this host)"
   fi
   docker volume create "$volume" >/dev/null || return 1
   docker run -d --restart unless-stopped \

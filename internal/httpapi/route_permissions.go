@@ -22,9 +22,11 @@ var routePermissions = map[string]access.Permission{
 	"POST /api/v1/orgs/{orgID}/projects":                                              access.ProjectsWrite,
 	"GET /api/v1/orgs/{orgID}/projects/{projectID}":                                   access.ProjectsRead,
 	"GET /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections":                   access.ProjectsRead,
-	"POST /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections":                  access.ProjectsWrite,
-	"DELETE /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections/{connectionID}": access.ProjectsWrite,
+	"POST /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections":                  access.OrgIntegrations,
+	"DELETE /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections/{connectionID}": access.OrgIntegrations,
 	"GET /api/v1/orgs/{orgID}/projects/{projectID}/webhooks/deliveries":               access.WebhooksRead,
+
+	"POST /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections/{connectionID}/webhook-secret": access.OrgIntegrations,
 
 	"GET /api/v1/orgs/{orgID}/runs":                                              access.PipelinesRead,
 	"GET /api/v1/orgs/{orgID}/runs/{runID}":                                      access.PipelinesRead,
@@ -63,6 +65,8 @@ var routePermissions = map[string]access.Permission{
 	"POST /api/v1/orgs/{orgID}/projects/{projectID}/releases":     access.ReleasesWrite,
 	"GET /api/v1/orgs/{orgID}/projects/{projectID}/deployments":   access.DeploymentsRead,
 	"POST /api/v1/orgs/{orgID}/projects/{projectID}/deployments":  access.DeploymentsWrite,
+
+	"PUT /api/v1/orgs/{orgID}/projects/{projectID}/environments/{envID}/protection": access.EnvironmentsWrite,
 
 	"GET /api/v1/secrets":  access.SecretsList,
 	"POST /api/v1/secrets": access.SecretsWrite,

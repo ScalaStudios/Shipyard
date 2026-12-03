@@ -62,6 +62,7 @@ func (s *Server) handleCreateDiscord(w http.ResponseWriter, r *http.Request) {
 		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "discord.created", "discord_integration", row.ID, org.ID, map[string]any{"name": row.Name, "mode": row.Mode, "project_id": row.ProjectID})
 	writeJSON(w, http.StatusCreated, map[string]any{"integration": row})
 }
 
@@ -74,6 +75,7 @@ func (s *Server) handleDeleteDiscord(w http.ResponseWriter, r *http.Request) {
 		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "discord.deleted", "discord_integration", r.PathValue("integrationID"), org.ID, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }
 

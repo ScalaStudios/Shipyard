@@ -7,8 +7,10 @@ import (
 	"sync"
 	"time"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/access"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/orgs"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/pipeline"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
 )
 
@@ -90,6 +92,17 @@ func tokenAllowsEnvironment(ctx context.Context, envID string) bool {
 	return tok == nil || tok.AllowsEnvironment(envID)
 }
 
+func runTrust(ctx context.Context, role string) pipeline.Trust {
+	tok := tokenFrom(ctx)
+	if tok == nil || tok.Legacy() {
+		return pipeline.Trust{ProtectedAuthority: rbac.Can(rbac.Role(role), rbac.PermEnvironmentDeploy)}
+	}
+	return pipeline.Trust{
+		ProtectedAuthority: rbac.Can(rbac.Role(role), rbac.PermEnvironmentDeploy) && tok.Allows(access.DeploymentsWrite),
+		EnvironmentIDs:     tok.EnvironmentIDs,
+	}
+}
+
 func filterOrgsForToken(ctx context.Context, list []orgs.Organization) []orgs.Organization {
 	tok := tokenFrom(ctx)
 	if tok == nil || tok.Legacy() {
@@ -145,9 +158,18 @@ func (l *failureLimiter) recent(key string, now time.Time) []time.Time {
 }
 
 func (l *failureLimiter) blocked(key string) bool {
+	return l.wait(key) > 0
+}
+
+func (l *failureLimiter) wait(key string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.recent(key, time.Now())) >= l.limit
+	now := time.Now()
+	hits := l.recent(key, now)
+	if len(hits) < l.limit {
+		return 0
+	}
+	return l.window - now.Sub(hits[len(hits)-l.limit])
 }
 
 func (l *failureLimiter) fail(key string) {

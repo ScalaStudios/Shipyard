@@ -7,13 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 )
+
+var client = egress.Forge.Client(30 * time.Second)
 
 type ProviderKind string
 
@@ -177,37 +180,12 @@ func (s *Service) List() []ProviderInfo {
 	return out
 }
 
-func (s *Service) IssueState(data string) (string, error) {
-	state, err := randomState()
-	if err != nil {
-		return "", err
-	}
-	s.mu.Lock()
-	s.sweepStates()
-	s.states[state] = stateRecord{Provider: "", Data: data, CreatedAt: time.Now().UTC()}
-	s.mu.Unlock()
-	return state, nil
-}
-
 func (s *Service) sweepStates() {
 	for key, rec := range s.states {
 		if time.Since(rec.CreatedAt) > 30*time.Minute {
 			delete(s.states, key)
 		}
 	}
-}
-
-func (s *Service) ConsumeState(state string) (string, bool) {
-	s.mu.Lock()
-	rec, ok := s.states[state]
-	if ok {
-		delete(s.states, state)
-	}
-	s.mu.Unlock()
-	if !ok || rec.Provider != "" || time.Since(rec.CreatedAt) > 30*time.Minute {
-		return "", false
-	}
-	return rec.Data, true
 }
 
 func (s *Service) AuthURL(provider string) (string, string, error) {
@@ -279,20 +257,15 @@ func (s *Service) Exchange(ctx context.Context, provider, code, state string) (T
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	body, err := egress.Do(client, req, "token exchange")
 	if err != nil {
 		return TokenResult{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return TokenResult{}, fmt.Errorf("token exchange failed: %s %s", resp.Status, strings.TrimSpace(string(body)))
 	}
 	var payload struct {
 		AccessToken string `json:"access_token"`
 		IDToken     string `json:"id_token"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := json.Unmarshal(body, &payload); err != nil {
 		return TokenResult{}, err
 	}
 	result := TokenResult{AccessToken: payload.AccessToken, IDToken: payload.IDToken, StateData: rec.Data}
@@ -309,12 +282,6 @@ func (s *Service) Exchange(ctx context.Context, provider, code, state string) (T
 	}
 	if result.Email == "" || result.Username == "" {
 		_ = enrichFromUserInfo(ctx, p, result.AccessToken, &result)
-	}
-	if !result.EmailVerified && result.Email != "" {
-		switch p.Kind {
-		case KindGitHub, KindGitLab, KindForgejo, KindGitea, KindEntra, KindDiscord:
-			result.EmailVerified = true
-		}
 	}
 	return result, nil
 }
@@ -341,24 +308,20 @@ func enrichFromUserInfo(ctx context.Context, p ProviderConfig, accessToken strin
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	body, err := egress.Do(client, req, "userinfo")
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("userinfo failed: %s", resp.Status)
-	}
 	var info map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+	if err := json.Unmarshal(body, &info); err != nil {
 		return err
 	}
+	infoEmail, _ := info["email"].(string)
 	if result.Email == "" {
-		if email, ok := info["email"].(string); ok {
-			result.Email = email
-		}
+		result.Email = infoEmail
 	}
-	if !result.EmailVerified && claimBool(info["email_verified"]) {
+	verified := claimBool(info["email_verified"]) || (p.Kind == KindDiscord && claimBool(info["verified"]))
+	if verified && infoEmail != "" && strings.EqualFold(infoEmail, result.Email) {
 		result.EmailVerified = true
 	}
 	if result.Name == "" {
@@ -382,7 +345,7 @@ func enrichFromUserInfo(ctx context.Context, p ProviderConfig, accessToken strin
 			result.Subject = fmt.Sprintf("%.0f", v)
 		}
 	}
-	if result.Email == "" && p.Kind == KindGitHub {
+	if p.Kind == KindGitHub {
 		if email := fetchGitHubPrimaryEmail(ctx, accessToken); email != "" {
 			result.Email = email
 			result.EmailVerified = true
@@ -429,17 +392,16 @@ func fetchGitHubPrimaryEmail(ctx context.Context, accessToken string) string {
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := http.DefaultClient.Do(req)
+	body, err := egress.Do(client, req, "github emails")
 	if err != nil {
 		return ""
 	}
-	defer resp.Body.Close()
 	var emails []struct {
 		Email    string `json:"email"`
 		Primary  bool   `json:"primary"`
 		Verified bool   `json:"verified"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&emails); err != nil {
+	if err := json.Unmarshal(body, &emails); err != nil {
 		return ""
 	}
 	for _, e := range emails {

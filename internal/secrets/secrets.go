@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -105,7 +107,9 @@ func (b *Box) Put(ctx context.Context, orgID, projectID, envID, actorID, name, v
 	var id string
 	err := b.pool.QueryRow(ctx, `
 		INSERT INTO secrets (organization_id, project_id, environment_id, name, ciphertext, nonce, created_by)
-		VALUES (NULLIF($1,'')::uuid, NULLIF($2,'')::uuid, NULLIF($3,'')::uuid, $4, $5, $6, $7)
+		VALUES (NULLIF($1,'')::uuid,
+		        COALESCE(NULLIF($2,'')::uuid, (SELECT project_id FROM environments WHERE id = NULLIF($3,'')::uuid)),
+		        NULLIF($3,'')::uuid, $4, $5, $6, $7)
 		RETURNING id
 	`, orgID, projectID, envID, name, ct, nonce, actorID).Scan(&id)
 	if err != nil {
@@ -133,57 +137,71 @@ func (b *Box) GetValue(ctx context.Context, secretID string) (string, error) {
 	return string(pt), nil
 }
 
-func (b *Box) ValuesForScope(ctx context.Context, orgID, projectID string) ([]string, error) {
-	named, err := b.NamedValuesForScope(ctx, orgID, projectID, "")
+func (b *Box) Release(ctx context.Context, orgID, projectID, environmentID string, declared []string) (map[string]string, []string, error) {
+	if len(declared) == 0 {
+		return nil, nil, nil
+	}
+	rows, err := b.pool.Query(ctx, `
+		SELECT id, name, ciphertext, nonce FROM secrets
+		WHERE organization_id = $1::uuid
+		  AND (scope = 'organization'
+		       OR (scope = 'project' AND project_id = $2::uuid)
+		       OR (scope = 'environment' AND project_id = $2::uuid AND environment_id = NULLIF($3,'')::uuid))
+		ORDER BY CASE scope WHEN 'organization' THEN 0 WHEN 'project' THEN 1 ELSE 2 END
+	`, orgID, projectID, environmentID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := make([]string, 0, len(named))
-	for _, v := range named {
-		out = append(out, v)
+	defer rows.Close()
+	values := map[string]string{}
+	ids := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		var ct, nonce []byte
+		if err := rows.Scan(&id, &name, &ct, &nonce); err != nil {
+			return nil, nil, err
+		}
+		envName := EnvName(name)
+		if !slices.ContainsFunc(declared, func(d string) bool {
+			return strings.EqualFold(d, name) || strings.EqualFold(d, envName)
+		}) {
+			continue
+		}
+		pt, err := b.gcm.Open(nil, nonce, ct, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		values[envName] = string(pt)
+		ids[envName] = id
 	}
-	return out, nil
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return values, slices.Sorted(maps.Values(ids)), nil
 }
 
-func (b *Box) NamedValuesForScope(ctx context.Context, orgID, projectID, environmentSlug string) (map[string]string, error) {
+func (b *Box) JobValues(ctx context.Context, jobID string) ([]string, error) {
 	rows, err := b.pool.Query(ctx, `
-		SELECT s.name, s.ciphertext, s.nonce FROM secrets s
-		LEFT JOIN environments e ON e.id = s.environment_id
-		WHERE s.organization_id = $1::uuid
-		  AND (s.project_id IS NULL OR s.project_id = NULLIF($2,'')::uuid)
-		  AND (s.environment_id IS NULL OR ($3 <> '' AND e.project_id = NULLIF($2,'')::uuid AND e.slug = $3))
-		ORDER BY s.environment_id IS NOT NULL, s.project_id IS NOT NULL
-	`, orgID, projectID, environmentSlug)
+		SELECT s.ciphertext, s.nonce FROM jobs j JOIN secrets s ON s.id = ANY(j.secret_ids)
+		WHERE j.id::text = $1
+	`, jobID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]string{}
+	var out []string
 	for rows.Next() {
-		var name string
 		var ct, nonce []byte
-		if err := rows.Scan(&name, &ct, &nonce); err != nil {
+		if err := rows.Scan(&ct, &nonce); err != nil {
 			return nil, err
 		}
 		pt, err := b.gcm.Open(nil, nonce, ct, nil)
 		if err != nil {
-			continue
+			return nil, err
 		}
-		if v := string(pt); v != "" {
-			out[name] = v
-		}
+		out = append(out, string(pt))
 	}
 	return out, rows.Err()
-}
-
-func MaskLine(line string, secrets []string) string {
-	for _, secret := range secrets {
-		if secret == "" {
-			continue
-		}
-		line = strings.ReplaceAll(line, secret, "***")
-	}
-	return line
 }
 
 func EnvName(secretName string) string {

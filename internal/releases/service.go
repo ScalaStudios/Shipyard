@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +21,17 @@ type Environment struct {
 	Slug               string    `json:"slug"`
 	Name               string    `json:"name"`
 	DeployPipelineSlug string    `json:"deploy_pipeline_slug"`
+	Protected          bool      `json:"protected"`
+	AllowedRefs        []string  `json:"allowed_refs"`
 	CreatedAt          time.Time `json:"created_at"`
+}
+
+const environmentColumns = `id, project_id, slug, name, deploy_pipeline_slug, protected, allowed_refs, created_at`
+
+func scanEnvironment(row pgx.Row) (Environment, error) {
+	var e Environment
+	err := row.Scan(&e.ID, &e.ProjectID, &e.Slug, &e.Name, &e.DeployPipelineSlug, &e.Protected, &e.AllowedRefs, &e.CreatedAt)
+	return e, err
 }
 
 type Release struct {
@@ -65,11 +77,10 @@ func (s *Service) CreateEnvironment(ctx context.Context, projectID, slug, name, 
 	if slug == "" || name == "" {
 		return Environment{}, fmt.Errorf("%w: slug and name required", identity.ErrInvalidInput)
 	}
-	var e Environment
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO environments (project_id, slug, name, deploy_pipeline_slug) VALUES ($1,$2,$3,$4)
-		RETURNING id, project_id, slug, name, deploy_pipeline_slug, created_at
-	`, projectID, slug, name, deployPipelineSlug).Scan(&e.ID, &e.ProjectID, &e.Slug, &e.Name, &e.DeployPipelineSlug, &e.CreatedAt)
+	e, err := scanEnvironment(s.pool.QueryRow(ctx, `
+		INSERT INTO environments (project_id, slug, name, deploy_pipeline_slug, protected) VALUES ($1,$2,$3,$4,$5)
+		RETURNING `+environmentColumns,
+		projectID, slug, name, deployPipelineSlug, slices.Contains([]string{"production", "prod", "live"}, slug)))
 	if err != nil && strings.Contains(err.Error(), "SQLSTATE 23505") {
 		return Environment{}, identity.ErrConflict
 	}
@@ -77,22 +88,53 @@ func (s *Service) CreateEnvironment(ctx context.Context, projectID, slug, name, 
 }
 
 func (s *Service) ListEnvironments(ctx context.Context, projectID string) ([]Environment, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, project_id, slug, name, deploy_pipeline_slug, created_at FROM environments WHERE project_id = $1 ORDER BY slug
-	`, projectID)
+	rows, err := s.pool.Query(ctx, `SELECT `+environmentColumns+` FROM environments WHERE project_id = $1 ORDER BY slug`, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Environment
 	for rows.Next() {
-		var e Environment
-		if err := rows.Scan(&e.ID, &e.ProjectID, &e.Slug, &e.Name, &e.DeployPipelineSlug, &e.CreatedAt); err != nil {
+		e, err := scanEnvironment(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+func (s *Service) SetEnvironmentProtection(ctx context.Context, projectID, envID string, protected bool, allowedRefs []string) (before, after Environment, err error) {
+	refs := []string{}
+	for _, ref := range allowedRefs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		if _, err := path.Match(ref, ""); err != nil {
+			return Environment{}, Environment{}, fmt.Errorf("%w: invalid allowed ref pattern %q", identity.ErrInvalidInput, ref)
+		}
+		refs = append(refs, ref)
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Environment{}, Environment{}, err
+	}
+	defer tx.Rollback(ctx)
+	before, err = scanEnvironment(tx.QueryRow(ctx, `SELECT `+environmentColumns+` FROM environments WHERE id::text = $1 AND project_id = $2 FOR UPDATE`, envID, projectID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Environment{}, Environment{}, identity.ErrNotFound
+	}
+	if err != nil {
+		return Environment{}, Environment{}, err
+	}
+	after, err = scanEnvironment(tx.QueryRow(ctx, `
+		UPDATE environments SET protected = $2, allowed_refs = $3 WHERE id = $1
+		RETURNING `+environmentColumns, before.ID, protected, refs))
+	if err != nil {
+		return Environment{}, Environment{}, err
+	}
+	return before, after, tx.Commit(ctx)
 }
 
 func (s *Service) CreateRelease(ctx context.Context, orgID, projectID, actorID, version, title, notes, runID string, artifactIDs []string) (Release, error) {
@@ -175,24 +217,34 @@ func (s *Service) ListReleases(ctx context.Context, projectID string) ([]Release
 	return out, rows.Err()
 }
 
-func (s *Service) CreateDeployment(ctx context.Context, projectID, envID, releaseID, actorID string) (Deployment, string, error) {
+func (s *Service) CreateDeployment(ctx context.Context, projectID, envID, releaseID, actorID string, protectedAuthority bool) (Deployment, string, error) {
 	var deploySlug string
+	var protected bool
 	if err := s.pool.QueryRow(ctx, `
-		SELECT deploy_pipeline_slug FROM environments WHERE id::text = $1 AND project_id = $2
-	`, envID, projectID).Scan(&deploySlug); err != nil {
+		SELECT deploy_pipeline_slug, protected FROM environments WHERE id::text = $1 AND project_id = $2
+	`, envID, projectID).Scan(&deploySlug, &protected); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Deployment{}, "", fmt.Errorf("%w: environment not found", identity.ErrInvalidInput)
 		}
 		return Deployment{}, "", err
 	}
-	var found int
+	var authorizedSource bool
 	if err := s.pool.QueryRow(ctx, `
-		SELECT 1 FROM releases WHERE id::text = $1 AND project_id = $2
-	`, releaseID, projectID).Scan(&found); err != nil {
+		SELECT rel.run_id IS NULL OR COALESCE(src.protected_authorized AND
+		       (cardinality(src.trigger_environment_ids) = 0 OR $3::uuid = ANY(src.trigger_environment_ids)), false)
+		FROM releases rel LEFT JOIN pipeline_runs src ON src.id = rel.run_id AND src.project_id = rel.project_id
+		WHERE rel.id::text = $1 AND rel.project_id = $2
+	`, releaseID, projectID, envID).Scan(&authorizedSource); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Deployment{}, "", fmt.Errorf("%w: release not found", identity.ErrInvalidInput)
 		}
 		return Deployment{}, "", err
+	}
+	if protected && !protectedAuthority {
+		return Deployment{}, "", fmt.Errorf("%w: environment is protected: deploying to it requires a role allowed to deploy", identity.ErrForbidden)
+	}
+	if protected && !authorizedSource {
+		return Deployment{}, "", fmt.Errorf("%w: environment is protected: the release was not built by a run with authority over it", identity.ErrForbidden)
 	}
 	var d Deployment
 	if deploySlug == "" {

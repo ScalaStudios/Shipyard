@@ -6,9 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 )
 
 func TestReadOnlyRepoTokenRequestsNarrowScope(t *testing.T) {
+	egress.SetAllowlistSource(func(context.Context) string { return "127.0.0.1" })
 	keyPEM, _ := testKeyPEM(t, false)
 	var got struct {
 		Repositories []string          `json:"repositories"`

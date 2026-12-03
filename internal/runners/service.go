@@ -23,6 +23,7 @@ type Runner struct {
 	Status          string     `json:"status"`
 	LastHeartbeatAt *time.Time `json:"last_heartbeat_at,omitempty"`
 	Drained         bool       `json:"drained"`
+	Untrusted       bool       `json:"untrusted"`
 	CreatedAt       time.Time  `json:"created_at"`
 }
 
@@ -76,16 +77,21 @@ func New(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool}
 }
 
-func (s *Service) CreateRegistrationToken(ctx context.Context, orgID, actorID string, ttl time.Duration) (plain string, expires time.Time, err error) {
+const MaxRegistrationTTL = 24 * time.Hour
+
+func (s *Service) CreateRegistrationToken(ctx context.Context, orgID, actorID string, ttl time.Duration, untrusted bool) (plain string, expires time.Time, err error) {
+	if ttl <= 0 || ttl > MaxRegistrationTTL {
+		return "", time.Time{}, fmt.Errorf("%w: ttl must be positive and at most %s", identity.ErrInvalidInput, MaxRegistrationTTL)
+	}
 	plain, err = auth.NewToken(24)
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	expires = time.Now().UTC().Add(ttl)
 	_, err = s.pool.Exec(ctx, `
-		INSERT INTO runner_registration_tokens (token_hash, token_prefix, organization_id, created_by, expires_at)
-		VALUES ($1,$2,$3,$4,$5)
-	`, auth.HashToken(plain), auth.TokenPrefix(plain), nullIfEmpty(orgID), actorID, expires)
+		INSERT INTO runner_registration_tokens (token_hash, token_prefix, organization_id, created_by, expires_at, untrusted)
+		VALUES ($1,$2,$3,$4,$5,$6)
+	`, auth.HashToken(plain), auth.TokenPrefix(plain), nullIfEmpty(orgID), actorID, expires, untrusted)
 	return plain, expires, err
 }
 
@@ -101,7 +107,7 @@ func (s *Service) PeekRegistrationToken(ctx context.Context, plain string) (bool
 	return ok, err
 }
 
-func (s *Service) Register(ctx context.Context, registrationToken, name string, labels, capabilities []string) (Runner, string, error) {
+func (s *Service) Register(ctx context.Context, registrationToken, name string, labels, capabilities []string, replace bool) (Runner, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Runner{}, "", fmt.Errorf("%w: name required", identity.ErrInvalidInput)
@@ -122,10 +128,12 @@ func (s *Service) Register(ctx context.Context, registrationToken, name string, 
 
 	var orgID *string
 	var tokenID string
+	var untrusted bool
 	err = tx.QueryRow(ctx, `
-		SELECT id, organization_id FROM runner_registration_tokens
+		SELECT id, organization_id, untrusted FROM runner_registration_tokens
 		WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()
-	`, auth.HashToken(registrationToken)).Scan(&tokenID, &orgID)
+		FOR UPDATE
+	`, auth.HashToken(registrationToken)).Scan(&tokenID, &orgID, &untrusted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Runner{}, "", identity.ErrUnauthorized
 	}
@@ -138,28 +146,44 @@ func (s *Service) Register(ctx context.Context, registrationToken, name string, 
 		return Runner{}, "", err
 	}
 
-	var r Runner
+	var existingID string
+	var online bool
 	err = tx.QueryRow(ctx, `
-		UPDATE runners
-		SET token_hash = $2, token_prefix = $3, labels = $4, capabilities = $5,
-			status = 'idle', drained = FALSE, last_heartbeat_at = now()
-		WHERE id = (
-			SELECT id FROM runners
-			WHERE name = $1 AND organization_id IS NOT DISTINCT FROM $6
-			ORDER BY created_at DESC
-			LIMIT 1
-			FOR UPDATE
-		)
-		RETURNING id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, created_at
-	`, name, auth.HashToken(runnerToken), auth.TokenPrefix(runnerToken), labels, capabilities, orgID).
-		Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
+		SELECT id, COALESCE(last_heartbeat_at > now() - interval '2 minutes', FALSE)
+			OR EXISTS (SELECT 1 FROM jobs WHERE runner_id = runners.id AND status IN ('leased','running'))
+		FROM runners
+		WHERE name = $1 AND organization_id IS NOT DISTINCT FROM $2
+		ORDER BY created_at DESC
+		LIMIT 1
+		FOR UPDATE
+	`, name, orgID).Scan(&existingID, &online)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return Runner{}, "", err
+	case !replace:
+		return Runner{}, "", fmt.Errorf("%w: a runner named %q is already registered", identity.ErrConflict, name)
+	case online:
+		return Runner{}, "", fmt.Errorf("%w: runner %q is still online", identity.ErrConflict, name)
+	}
+
+	var r Runner
+	if existingID != "" {
 		err = tx.QueryRow(ctx, `
-			INSERT INTO runners (name, token_hash, token_prefix, labels, capabilities, status, organization_id, last_heartbeat_at)
-			VALUES ($1,$2,$3,$4,$5,'idle',$6,now())
-			RETURNING id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, created_at
-		`, name, auth.HashToken(runnerToken), auth.TokenPrefix(runnerToken), labels, capabilities, orgID).
-			Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.CreatedAt)
+			UPDATE runners
+			SET token_hash = $2, token_prefix = $3, labels = $4, capabilities = $5, untrusted = $6,
+				status = 'idle', drained = FALSE, last_heartbeat_at = now()
+			WHERE id = $1
+			RETURNING id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, untrusted, created_at
+		`, existingID, auth.HashToken(runnerToken), auth.TokenPrefix(runnerToken), labels, capabilities, untrusted).
+			Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.Untrusted, &r.CreatedAt)
+	} else {
+		err = tx.QueryRow(ctx, `
+			INSERT INTO runners (name, token_hash, token_prefix, labels, capabilities, status, organization_id, untrusted, last_heartbeat_at)
+			VALUES ($1,$2,$3,$4,$5,'idle',$6,$7,now())
+			RETURNING id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, untrusted, created_at
+		`, name, auth.HashToken(runnerToken), auth.TokenPrefix(runnerToken), labels, capabilities, orgID, untrusted).
+			Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.Untrusted, &r.CreatedAt)
 	}
 	if err != nil {
 		return Runner{}, "", err
@@ -177,9 +201,9 @@ func (s *Service) Register(ctx context.Context, registrationToken, name string, 
 func (s *Service) RunnerFromToken(ctx context.Context, token string) (Runner, error) {
 	var r Runner
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, created_at
+		SELECT id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, untrusted, created_at
 		FROM runners WHERE token_hash = $1
-	`, auth.HashToken(token)).Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.CreatedAt)
+	`, auth.HashToken(token)).Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.Untrusted, &r.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Runner{}, identity.ErrUnauthorized
 	}
@@ -224,7 +248,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 
 func (s *Service) List(ctx context.Context) ([]Runner, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, created_at
+		SELECT id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, untrusted, created_at
 		FROM runners ORDER BY name
 	`)
 	if err != nil {
@@ -239,7 +263,7 @@ func (s *Service) ListForOrgs(ctx context.Context, orgIDs []string) ([]Runner, e
 		orgIDs = []string{}
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, created_at
+		SELECT id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, untrusted, created_at
 		FROM runners
 		WHERE organization_id IS NULL OR organization_id::text = ANY($1)
 		ORDER BY name
@@ -255,7 +279,7 @@ func scanRunners(rows pgx.Rows) ([]Runner, error) {
 	var out []Runner
 	for rows.Next() {
 		var r Runner
-		if err := rows.Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.Untrusted, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -280,20 +304,36 @@ func (s *Service) LeaseNextJob(ctx context.Context, runner Runner, leaseTTL time
 	}
 	defer tx.Rollback(ctx)
 
-	var job LeaseJob
-	var projectID, group string
+	var runnerOrgID string
+	var untrusted, busy bool
 	err = tx.QueryRow(ctx, `
-		SELECT j.id, j.run_id, j.name, j.runner_labels, r.project_id::text, j.concurrency_group
+		SELECT COALESCE(organization_id::text, ''), untrusted,
+			EXISTS (SELECT 1 FROM jobs WHERE runner_id = runners.id AND status IN ('leased','running'))
+		FROM runners WHERE id = $1
+		FOR UPDATE
+	`, runner.ID).Scan(&runnerOrgID, &untrusted, &busy)
+	if err != nil {
+		return nil, err
+	}
+	if busy {
+		return nil, tx.Commit(ctx)
+	}
+
+	var job LeaseJob
+	var orgID, projectID, group string
+	err = tx.QueryRow(ctx, `
+		SELECT j.id, j.run_id, j.name, j.runner_labels, r.organization_id::text, r.project_id::text, j.concurrency_group
 		FROM jobs j
 		JOIN pipeline_runs r ON r.id = j.run_id
 		WHERE j.status = 'queued'
 		  AND ($1 = '' OR r.organization_id::text = $1)
+		  AND r.untrusted = $3
 		  AND j.runner_labels <@ $2::text[]
 		  AND NOT `+concurrencyBlocked+`
 		ORDER BY j.queued_at NULLS FIRST, j.created_at
 		FOR UPDATE OF j SKIP LOCKED
 		LIMIT 1
-	`, runner.OrganizationID, lowerLabels(runner.Labels)).Scan(&job.ID, &job.RunID, &job.Name, &job.RunnerLabels, &projectID, &group)
+	`, runnerOrgID, lowerLabels(runner.Labels), untrusted).Scan(&job.ID, &job.RunID, &job.Name, &job.RunnerLabels, &orgID, &projectID, &group)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, tx.Commit(ctx)
 	}
@@ -334,7 +374,7 @@ func (s *Service) LeaseNextJob(ctx context.Context, runner Runner, leaseTTL time
 	if ct.RowsAffected() == 0 {
 		return nil, tx.Commit(ctx)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE runners SET status = 'busy' WHERE id = $1`, runner.ID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE runners SET status = 'busy', organization_id = COALESCE(organization_id, $2::uuid) WHERE id = $1`, runner.ID, orgID); err != nil {
 		return nil, err
 	}
 	selected.LeaseID = leaseID

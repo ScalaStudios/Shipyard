@@ -21,8 +21,7 @@ import (
 
 type uploadSession struct {
 	ID        string
-	RepoName  string
-	ProjectID string
+	RepoID    string
 	Path      string
 	Size      int64
 	CreatedAt time.Time
@@ -49,7 +48,7 @@ func NewDistribution(pool *pgxpool.Pool, store storage.Store, reg *registry.Serv
 	}
 }
 
-func (d *Distribution) StartUpload(projectID, repoName string) (string, error) {
+func (d *Distribution) StartUpload(repoID string) (string, error) {
 	id := make([]byte, 16)
 	_, _ = rand.Read(id)
 	uuid := hex.EncodeToString(id)
@@ -62,7 +61,7 @@ func (d *Distribution) StartUpload(projectID, repoName string) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.sweepLocked()
-	d.uploads[uuid] = &uploadSession{ID: uuid, RepoName: repoName, ProjectID: projectID, Path: path, CreatedAt: time.Now().UTC()}
+	d.uploads[uuid] = &uploadSession{ID: uuid, RepoID: repoID, Path: path, CreatedAt: time.Now().UTC()}
 	return uuid, nil
 }
 
@@ -76,11 +75,11 @@ func (d *Distribution) sweepLocked() {
 	}
 }
 
-func (d *Distribution) AppendUpload(uploadID string, r io.Reader) (int64, error) {
+func (d *Distribution) AppendUpload(repoID, uploadID string, r io.Reader) (int64, error) {
 	d.mu.Lock()
 	sess, ok := d.uploads[uploadID]
 	d.mu.Unlock()
-	if !ok {
+	if !ok || sess.RepoID != repoID {
 		return 0, identity.ErrNotFound
 	}
 	f, err := os.OpenFile(sess.Path, os.O_APPEND|os.O_WRONLY, 0o600)
@@ -99,9 +98,10 @@ func (d *Distribution) AppendUpload(uploadID string, r io.Reader) (int64, error)
 	return size, nil
 }
 
-func (d *Distribution) CompleteUpload(ctx context.Context, uploadID string, r io.Reader, expectedDigest string) (string, int64, error) {
+func (d *Distribution) CompleteUpload(ctx context.Context, repoID, uploadID string, r io.Reader, expectedDigest string) (string, int64, error) {
 	d.mu.Lock()
 	sess, ok := d.uploads[uploadID]
+	ok = ok && sess.RepoID == repoID
 	if ok {
 		delete(d.uploads, uploadID)
 	}
@@ -133,14 +133,41 @@ func (d *Distribution) CompleteUpload(ctx context.Context, uploadID string, r io
 	if expectedDigest != "" && !strings.EqualFold(expectedDigest, digest) {
 		return "", 0, fmt.Errorf("%w: digest mismatch", identity.ErrInvalidInput)
 	}
-	return digest, size, nil
+	return digest, size, d.linkBlob(ctx, repoID, digest)
 }
 
-func (d *Distribution) PutBlobMonolithic(ctx context.Context, r io.Reader, size int64) (string, int64, error) {
-	return d.registry.PutBlob(ctx, r, size)
+func (d *Distribution) PutBlobMonolithic(ctx context.Context, repoID string, r io.Reader, size int64) (string, int64, error) {
+	digest, n, err := d.registry.PutBlob(ctx, r, size)
+	if err != nil {
+		return "", 0, err
+	}
+	return digest, n, d.linkBlob(ctx, repoID, digest)
 }
 
-func (d *Distribution) GetBlob(ctx context.Context, digest string) (io.ReadCloser, storage.BlobInfo, error) {
+func (d *Distribution) linkBlob(ctx context.Context, repoID, digest string) error {
+	_, err := d.pool.Exec(ctx, `
+		INSERT INTO oci_blob_links (repository_id, digest) VALUES ($1,$2) ON CONFLICT DO NOTHING
+	`, repoID, digest)
+	return err
+}
+
+func (d *Distribution) blobLinked(ctx context.Context, repoID, digest string) error {
+	var linked bool
+	if err := d.pool.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM oci_blob_links WHERE repository_id = $1 AND digest = $2)
+	`, repoID, digest).Scan(&linked); err != nil {
+		return err
+	}
+	if !linked {
+		return identity.ErrNotFound
+	}
+	return nil
+}
+
+func (d *Distribution) GetBlob(ctx context.Context, repoID, digest string) (io.ReadCloser, storage.BlobInfo, error) {
+	if err := d.blobLinked(ctx, repoID, digest); err != nil {
+		return nil, storage.BlobInfo{}, err
+	}
 	return d.store.Get(ctx, digest)
 }
 
@@ -148,6 +175,9 @@ func (d *Distribution) BlobExists(ctx context.Context, digest string) (bool, err
 	return d.store.Exists(ctx, digest)
 }
 
-func (d *Distribution) StatBlob(ctx context.Context, digest string) (storage.BlobInfo, error) {
+func (d *Distribution) StatBlob(ctx context.Context, repoID, digest string) (storage.BlobInfo, error) {
+	if err := d.blobLinked(ctx, repoID, digest); err != nil {
+		return storage.BlobInfo{}, err
+	}
 	return d.store.Stat(ctx, digest)
 }

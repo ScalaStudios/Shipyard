@@ -51,6 +51,10 @@ func (s *Service) Put(ctx context.Context, orgID, projectID, actorID, name, cont
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
+	runID, err := s.runScope(ctx, projectID, runID, jobID)
+	if err != nil {
+		return Artifact{}, err
+	}
 	info, err := s.store.Put(ctx, "", r, size)
 	if err != nil {
 		return Artifact{}, err
@@ -68,6 +72,26 @@ func (s *Service) Put(ctx context.Context, orgID, projectID, actorID, name, cont
 		return Artifact{}, identity.ErrConflict
 	}
 	return a, err
+}
+
+func (s *Service) runScope(ctx context.Context, projectID, runID, jobID string) (string, error) {
+	if runID == "" && jobID == "" {
+		return "", nil
+	}
+	if (runID != "" && !identity.IsUUID(runID)) || (jobID != "" && !identity.IsUUID(jobID)) {
+		return "", identity.ErrNotFound
+	}
+	err := s.pool.QueryRow(ctx, `
+		SELECT r.id::text FROM pipeline_runs r
+		LEFT JOIN jobs j ON j.id = NULLIF($3,'')::uuid
+		WHERE r.project_id = $1
+		  AND r.id = COALESCE(NULLIF($2,'')::uuid, j.run_id)
+		  AND (NULLIF($3,'') IS NULL OR j.run_id = r.id)
+	`, projectID, runID, jobID).Scan(&runID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", identity.ErrNotFound
+	}
+	return runID, err
 }
 
 func (s *Service) List(ctx context.Context, projectID string) ([]Artifact, error) {
@@ -117,6 +141,9 @@ func (s *Service) ListForOrg(ctx context.Context, orgID string) ([]OrgArtifact, 
 }
 
 func (s *Service) Get(ctx context.Context, projectID, artifactID string) (Artifact, error) {
+	if !identity.IsUUID(artifactID) {
+		return Artifact{}, identity.ErrNotFound
+	}
 	var a Artifact
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, project_id, organization_id, COALESCE(job_id::text,''), COALESCE(run_id::text,''),

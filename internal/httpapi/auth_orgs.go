@@ -1,10 +1,15 @@
 package httpapi
 
 import (
+	"errors"
+	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/audit"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/notifications"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/orgs"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
 )
@@ -90,8 +95,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if login == "" {
 		login = req.Email
 	}
+	ip, key := clientIP(r), loginKey(login)
+	if wait := max(s.tokenFailures.wait(ip), s.loginFailures.wait(key)); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		writeError(w, http.StatusTooManyRequests, "too many failed login attempts, retry later")
+		return
+	}
 	user, err := s.identity.Authenticate(r.Context(), login, req.Password)
 	if err != nil {
+		if errors.Is(err, identity.ErrUnauthorized) {
+			s.tokenFailures.fail(ip)
+			s.loginFailures.fail(key)
+		}
 		mapIdentityError(w, err)
 		return
 	}
@@ -101,7 +116,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSessionCookie(w, r, token, expires)
-	_ = s.audit.Record(r.Context(), audit.Event{ActorUserID: &user.ID, Action: "user.login", ResourceType: "user", ResourceID: user.ID, IP: clientIP(r), UserAgent: r.UserAgent()})
+	_ = s.audit.Record(r.Context(), audit.Event{ActorUserID: &user.ID, Action: "user.login", ResourceType: "user", ResourceID: user.ID, IP: clientIP(r), UserAgent: r.UserAgent(), Metadata: map[string]any{"method": "password"}})
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
 }
 
@@ -203,9 +218,13 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "only owners can grant the owner role")
 		return
 	}
-	user, err := s.identity.FindUser(r.Context(), req.Login)
+	user, err := s.identity.FindUser(r.Context(), orgID, req.Login)
 	if err != nil {
 		mapIdentityError(w, err)
+		return
+	}
+	if callerRole != rbac.RoleOwner && s.isOrgOwner(r, orgID, user.ID) {
+		writeError(w, http.StatusForbidden, "only owners can change another owner")
 		return
 	}
 	if err := s.orgs.AddMember(r.Context(), orgID, user.ID, role); err != nil {
@@ -222,17 +241,23 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request) {
 		UserAgent:      r.UserAgent(),
 		Metadata:       map[string]any{"user_id": user.ID, "role": role},
 	})
+	_, _ = s.notifications.Create(r.Context(), notifications.CreateInput{UserID: user.ID, OrganizationID: orgID, Kind: "org.member_added", Title: "Role in " + org.Name + ": " + string(role), Body: "Set by " + actor.Username + "."})
 	writeJSON(w, http.StatusCreated, map[string]any{"status": "ok", "user_id": user.ID, "role": role})
 }
 
 func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
-	org, ok := s.orgAccess(w, r, rbac.PermOrgManageMembers)
-	if !ok {
+	actor := currentUser(r)
+	org, callerRole, err := s.requireOrg(r.Context(), actor.ID, r.PathValue("orgID"), rbac.PermOrgManageMembers)
+	if err != nil {
+		mapIdentityError(w, err)
 		return
 	}
 	orgID := org.ID
-	actor := currentUser(r)
 	userID := r.PathValue("userID")
+	if callerRole != rbac.RoleOwner && s.isOrgOwner(r, orgID, userID) {
+		writeError(w, http.StatusForbidden, "only owners can remove another owner")
+		return
+	}
 	if err := s.orgs.RemoveMember(r.Context(), orgID, userID); err != nil {
 		mapIdentityError(w, err)
 		return
@@ -248,6 +273,11 @@ func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
 		Metadata:       map[string]any{"user_id": userID},
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "removed", "user_id": userID})
+}
+
+func (s *Server) isOrgOwner(r *http.Request, orgID, userID string) bool {
+	_, role, err := s.orgs.GetOrganization(r.Context(), userID, orgID)
+	return err == nil && role == rbac.RoleOwner
 }
 
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
@@ -295,13 +325,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
-	org, ok := s.orgAccess(w, r, rbac.PermProjectRead)
+	_, project, ok := s.projectAccess(w, r, rbac.PermProjectRead)
 	if !ok {
-		return
-	}
-	project, err := s.orgs.GetProject(r.Context(), org.ID, r.PathValue("projectID"))
-	if err != nil {
-		mapIdentityError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"project": project})

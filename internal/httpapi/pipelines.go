@@ -36,7 +36,7 @@ func (s *Server) handleListPipelines(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpsertPipeline(w http.ResponseWriter, r *http.Request) {
-	_, project, ok := s.projectAccess(w, r, rbac.PermProjectUpdate)
+	org, project, ok := s.projectAccess(w, r, rbac.PermProjectUpdate)
 	if !ok {
 		return
 	}
@@ -45,7 +45,7 @@ func (s *Server) handleUpsertPipeline(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
-	def, err := s.pipelines.UpsertDefinition(r.Context(), project.ID, currentUser(r).ID, req.Slug, req.YAML)
+	def, err := s.pipelines.UpsertDefinition(r.Context(), project.ID, currentUser(r).ID, req.Slug, req.YAML, runTrust(r.Context(), org.Role))
 	if err != nil {
 		mapIdentityError(w, err)
 		return
@@ -65,7 +65,7 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var req startRunRequest
 	_ = decodeJSON(r, &req)
-	run, err := s.pipelines.StartRun(r.Context(), org.ID, project.ID, r.PathValue("pipelineID"), currentUser(r).ID, "manual", "", req.GitRef, req.GitSHA)
+	run, err := s.pipelines.StartRun(r.Context(), org.ID, project.ID, r.PathValue("pipelineID"), currentUser(r).ID, "manual", "", req.GitRef, req.GitSHA, runTrust(r.Context(), org.Role))
 	if err != nil {
 		mapIdentityError(w, err)
 		return
@@ -255,6 +255,7 @@ func (s *Server) handleListRunners(w http.ResponseWriter, r *http.Request) {
 type regTokenRequest struct {
 	OrganizationID string `json:"organization_id"`
 	TTL            string `json:"ttl"`
+	Untrusted      bool   `json:"untrusted"`
 }
 
 func (s *Server) handleCreateRunnerRegToken(w http.ResponseWriter, r *http.Request) {
@@ -266,14 +267,16 @@ func (s *Server) handleCreateRunnerRegToken(w http.ResponseWriter, r *http.Reque
 			ttl = d
 		}
 	}
-	if !s.requireRunnerScope(w, r, req.OrganizationID) {
+	orgID, ok := s.requireRunnerScope(w, r, req.OrganizationID)
+	if !ok {
 		return
 	}
-	token, expires, err := s.runners.CreateRegistrationToken(r.Context(), req.OrganizationID, currentUser(r).ID, ttl)
+	token, expires, err := s.runners.CreateRegistrationToken(r.Context(), orgID, currentUser(r).ID, ttl, req.Untrusted)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
+		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "runner.registration_token_created", "organization", orgID, orgID, map[string]any{"expires_at": expires, "untrusted": req.Untrusted})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"token":      token,
 		"expires_at": expires,

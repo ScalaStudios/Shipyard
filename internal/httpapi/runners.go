@@ -2,14 +2,20 @@ package httpapi
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/audit"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/githubapp"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/pipeline"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/runners"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/scm"
-	"git.lunarlabs.dev/Shipyard/shipyard/internal/secrets"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/secrets/mask"
 )
 
 type runnerRegisterRequest struct {
@@ -17,6 +23,7 @@ type runnerRegisterRequest struct {
 	Name         string   `json:"name"`
 	Labels       []string `json:"labels"`
 	Capabilities []string `json:"capabilities"`
+	Replace      bool     `json:"replace"`
 }
 
 func (s *Server) handleRunnerRegister(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +32,7 @@ func (s *Server) handleRunnerRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
-	runner, token, err := s.runners.Register(r.Context(), req.Token, req.Name, req.Labels, req.Capabilities)
+	runner, token, err := s.runners.Register(r.Context(), req.Token, req.Name, req.Labels, req.Capabilities, req.Replace)
 	if err != nil {
 		mapIdentityError(w, err)
 		return
@@ -38,6 +45,7 @@ func (s *Server) handleDeleteRunner(w http.ResponseWriter, r *http.Request) {
 		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "runner.deleted", "runner", r.PathValue("runnerID"), "", nil)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }
 
@@ -59,71 +67,76 @@ func (s *Server) handleRunnerHeartbeat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRunnerLease(w http.ResponseWriter, r *http.Request) {
-	job, err := s.runners.LeaseNextJob(r.Context(), currentRunner(r), 2*time.Minute)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+	for {
+		job, err := s.runners.LeaseNextJob(r.Context(), currentRunner(r), 2*time.Minute)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		if job == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		denied := s.fillLeaseContext(r, job)
+		if denied == "" {
+			writeJSON(w, http.StatusOK, map[string]any{"job": job})
+			return
+		}
+		if _, err := s.runners.CompleteJob(r.Context(), job.ID, job.LeaseID, "failed", denied); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		_ = s.pipelines.AdvanceRunGraph(r.Context(), job.RunID)
+		go s.maybeNotifyRunFinished(job.RunID)
 	}
-	if job == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	s.fillLeaseContext(r, job)
-	writeJSON(w, http.StatusOK, map[string]any{"job": job})
 }
 
-func (s *Server) fillLeaseContext(r *http.Request, job *runners.LeaseJob) {
+func (s *Server) fillLeaseContext(r *http.Request, job *runners.LeaseJob) string {
 	ctx := r.Context()
 	var run runners.LeaseRun
-	var orgID, projectID, pipelineID, connectionID string
+	var orgID, projectID, connectionID string
+	var policy pipeline.RunPolicy
+	var spec pipeline.JobSpec
 	if err := s.pool.QueryRow(ctx, `
-		SELECT r.organization_id, r.project_id, r.number, r.event, r.scm_pr_number, r.scm_pr_base_sha, r.scm_pr_title, r.git_ref, r.git_sha, r.pipeline_id, COALESCE(r.scm_connection_id::text,''), p.slug, o.slug
-		FROM pipeline_runs r
+		SELECT r.organization_id, r.project_id, r.number, r.event, r.scm_pr_number, r.scm_pr_base_sha, r.scm_pr_title, r.git_ref, r.git_sha,
+		       COALESCE(r.scm_connection_id::text,''), p.slug, o.slug,
+		       r.trigger_type, r.untrusted, r.protected_authorized, r.trigger_environment_ids::text[], j.spec
+		FROM jobs j
+		JOIN pipeline_runs r ON r.id = j.run_id
 		JOIN projects p ON p.id = r.project_id
 		JOIN organizations o ON o.id = r.organization_id
-		WHERE r.id = $1
-	`, job.RunID).Scan(&orgID, &projectID, &run.Number, &run.Event, &run.PRNumber, &run.PRBaseSHA, &run.PRTitle, &run.GitRef, &run.GitSHA, &pipelineID, &connectionID, &run.ProjectSlug, &run.OrgSlug); err != nil {
-		return
+		WHERE j.id = $1
+	`, job.ID).Scan(&orgID, &projectID, &run.Number, &run.Event, &run.PRNumber, &run.PRBaseSHA, &run.PRTitle, &run.GitRef, &run.GitSHA,
+		&connectionID, &run.ProjectSlug, &run.OrgSlug,
+		&policy.TriggerType, &policy.Untrusted, &policy.ProtectedAuthorized, &policy.EnvironmentIDs, &spec); err != nil {
+		return "job context could not be loaded"
 	}
 	run.ID = job.RunID
 	job.Run = &run
-
-	var spec pipeline.JobSpec
-	specLoaded := false
-	if def, err := s.pipelines.GetDefinition(ctx, projectID, pipelineID); err == nil {
-		if doc, err := pipeline.Parse(def.YAML); err == nil {
-			spec, specLoaded = doc.Jobs[job.Name]
-			if len(spec.Env) > 0 {
-				job.Env = spec.Env
-			}
-			job.Timeout = spec.TimeoutMinutes
-		}
+	policy.Event, policy.GitRef = run.Event, run.GitRef
+	if len(spec.Env) > 0 {
+		job.Env = spec.Env
 	}
+	job.Timeout = spec.TimeoutMinutes
 
-	if s.secrets != nil && specLoaded {
-		if named, err := s.secrets.NamedValuesForScope(ctx, orgID, projectID, spec.Environment); err == nil && len(named) > 0 {
-			job.Secrets = map[string]string{}
-			for name, value := range named {
-				envName := secrets.EnvName(name)
-				if spec.AllowsSecret(run.Event, name) || spec.AllowsSecret(run.Event, envName) {
-					job.Secrets[envName] = value
-				}
-			}
-		}
+	if denied := s.releaseJobSecrets(r, job, orgID, projectID, spec, policy); denied != "" {
+		return denied
 	}
 
 	conn, ok := s.leaseConnection(ctx, projectID, connectionID)
 	if !ok {
-		return
+		return ""
 	}
 	cloneURL := scm.CloneURL(conn)
 	if cloneURL == "" {
-		return
+		return ""
 	}
 	job.Repo = &runners.LeaseRepo{
 		CloneURL: cloneURL,
 		Username: scm.GitUsername(conn.Provider),
-		Token:    conn.AccessToken,
+	}
+	if !policy.Untrusted {
+		job.Repo.Token = conn.AccessToken
 	}
 	if conn.InstallationID != "" {
 		if token, _, err := githubapp.ReadOnlyRepoToken(ctx, s.githubAppConfig(ctx), conn.InstallationID, conn.RepoName); err == nil {
@@ -131,6 +144,48 @@ func (s *Server) fillLeaseContext(r *http.Request, job *runners.LeaseJob) {
 			job.Repo.ShareWithSteps = true
 		}
 	}
+	return ""
+}
+
+func (s *Server) releaseJobSecrets(r *http.Request, job *runners.LeaseJob, orgID, projectID string, spec pipeline.JobSpec, policy pipeline.RunPolicy) string {
+	ctx := r.Context()
+	record := func(action string, meta map[string]any) {
+		meta["run_id"], meta["job"], meta["runner_id"], meta["environment"] = job.RunID, job.Name, currentRunner(r).ID, spec.Environment
+		_ = s.audit.Record(ctx, audit.Event{Action: action, ResourceType: "job", ResourceID: job.ID, OrganizationID: &orgID, ProjectID: &projectID, IP: clientIP(r), Metadata: meta})
+	}
+	envID := ""
+	if spec.Environment != "" {
+		var env pipeline.Protection
+		err := s.pool.QueryRow(ctx, `
+			SELECT id, protected, allowed_refs FROM environments WHERE project_id = $1 AND slug = $2
+		`, projectID, spec.Environment).Scan(&envID, &env.Protected, &env.AllowedRefs)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return "environment could not be checked"
+		default:
+			if denied := policy.EnvironmentDenied(envID, spec.Environment, env); denied != "" {
+				record("environment.denied", map[string]any{"reason": denied})
+				return denied
+			}
+		}
+	}
+	if s.secrets == nil || spec.Secrets == nil || policy.Untrusted {
+		return ""
+	}
+	values, ids, err := s.secrets.Release(ctx, orgID, projectID, envID, *spec.Secrets)
+	if err != nil {
+		return "secrets could not be resolved"
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE jobs SET secret_ids = $2::uuid[] WHERE id = $1`, job.ID, ids); err != nil {
+		return "secrets could not be recorded"
+	}
+	job.Secrets = values
+	record("secrets.released", map[string]any{"names": slices.Sorted(maps.Keys(values))})
+	return ""
 }
 
 func (s *Server) leaseConnection(ctx context.Context, projectID, connectionID string) (scm.Connection, bool) {
@@ -224,7 +279,16 @@ func (s *Server) handleRunnerAppendLog(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
-	if err := s.runners.AppendLog(r.Context(), currentRunner(r).ID, r.PathValue("jobID"), req.StepID, req.Stream, req.Line); err != nil {
+	line := req.Line
+	if s.secrets != nil {
+		values, err := s.secrets.JobValues(r.Context(), r.PathValue("jobID"))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		line = mask.Line(line, mask.Variants(values))
+	}
+	if err := s.runners.AppendLog(r.Context(), currentRunner(r).ID, r.PathValue("jobID"), req.StepID, req.Stream, line); err != nil {
 		mapIdentityError(w, err)
 		return
 	}

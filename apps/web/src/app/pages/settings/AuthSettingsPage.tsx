@@ -258,6 +258,8 @@ function GitHubAppPanel() {
   const [appID, setAppID] = useState("");
   const [slug, setSlug] = useState("");
   const [privateKey, setPrivateKey] = useState("");
+  const [clientID, setClientID] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -266,6 +268,7 @@ function GitHubAppPanel() {
     setStatus(res);
     setAppID(res.app_id ?? "");
     setSlug(res.slug ?? "");
+    setClientID(res.client_id ?? "");
   }
 
   useEffect(() => {
@@ -278,13 +281,18 @@ function GitHubAppPanel() {
     try {
       await api.setInstanceSetting({ key: "github_app.app_id", value: appID });
       await api.setInstanceSetting({ key: "github_app.slug", value: slug });
+      await api.setInstanceSetting({ key: "github_app.client_id", value: clientID });
       if (privateKey.trim()) {
         await api.setInstanceSetting({ key: "github_app.private_key", value: privateKey, is_secret: true });
+      }
+      if (clientSecret.trim()) {
+        await api.setInstanceSetting({ key: "github_app.client_secret", value: clientSecret, is_secret: true });
       }
       if (webhookSecret.trim()) {
         await api.setInstanceSetting({ key: "github_app.webhook_secret", value: webhookSecret, is_secret: true });
       }
       setPrivateKey("");
+      setClientSecret("");
       setWebhookSecret("");
       await refresh();
     } catch (err) {
@@ -345,6 +353,36 @@ function GitHubAppPanel() {
             />
           </FormField>
           <FormField
+            label="Client ID"
+            hint={`From the app's settings page. Also turn on "Request user authorization (OAuth) during installation" so Shipyard can confirm that whoever installs the app administers that GitHub account.`}
+            htmlFor="gh-app-client-id"
+          >
+            <input
+              id="gh-app-client-id"
+              className={table.input}
+              placeholder="Iv23li..."
+              value={clientID}
+              onChange={(e) => setClientID(e.target.value)}
+              spellCheck={false}
+            />
+          </FormField>
+          <FormField
+            label="Client secret"
+            hint="Generate one on the app's settings page. Stored encrypted and never shown again."
+            htmlFor="gh-app-client-secret"
+          >
+            <input
+              id="gh-app-client-secret"
+              className={table.input}
+              type="password"
+              placeholder={status?.has_client_secret ? "Stored — enter a new secret to replace it" : "Client secret"}
+              value={clientSecret}
+              onChange={(e) => setClientSecret(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </FormField>
+          <FormField
             label="Webhook secret"
             hint={`The secret set on the app's webhook. Point the app's webhook URL at ${status?.webhook_url ?? "/api/v1/webhooks/github"} and subscribe it to push and pull request events.`}
             htmlFor="gh-app-webhook-secret"
@@ -363,7 +401,9 @@ function GitHubAppPanel() {
         </FormSection>
         <FormFooter
           note={
-            status?.callback_url ? `Set the app's setup URL to ${status.callback_url}` : "Save the app to see its setup URL."
+            status?.callback_url
+              ? `Set the app's callback URL to ${status.callback_url}`
+              : "Save the app to see its callback URL."
           }
         >
           <Button type="submit" variant="primary" loading={busy}>

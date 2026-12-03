@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/orgs"
 )
@@ -316,6 +317,10 @@ func randomSecret(n int) (string, error) {
 
 func explainHookError(err error, hookURL string) string {
 	msg := err.Error()
+	var remote *egress.StatusError
+	if errors.As(err, &remote) {
+		msg += " " + remote.Body
+	}
 	switch {
 	case strings.Contains(msg, "isn't reachable over the public Internet"), strings.Contains(msg, "not supported because"):
 		return "webhook skipped: the forge cannot reach " + hookURL + ". Set a public URL in Settings, then re-register the hook."
@@ -324,6 +329,6 @@ func explainHookError(err error, hookURL string) string {
 	case strings.Contains(msg, "403"):
 		return "webhook skipped: the forge refused hook creation (403). Check the token or app permissions for webhooks."
 	default:
-		return "webhook skipped: " + msg
+		return "webhook skipped: " + err.Error()
 	}
 }

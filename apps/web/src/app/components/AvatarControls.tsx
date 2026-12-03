@@ -60,7 +60,7 @@ export function AvatarControls({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept="image/png,image/jpeg,image/gif,image/webp"
         hidden
         aria-label="Profile image file"
         onChange={(e) => void choose(e)}

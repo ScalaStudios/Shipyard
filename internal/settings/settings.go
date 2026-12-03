@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/oidc"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/secrets"
@@ -25,6 +26,7 @@ const (
 	KeyAPIURL        = "api_url"
 	KeyAllowRegister = "allow_register"
 	KeyWebhookSecret = "webhook_secret"
+	KeyEgressAllow   = "egress.private_allowlist"
 )
 
 var SecretKeys = map[string]bool{KeyWebhookSecret: true}
@@ -188,6 +190,11 @@ func (s *Service) Set(ctx context.Context, key, value string, isSecret bool, act
 	}
 	if !settingKeyPattern.MatchString(key) {
 		return fmt.Errorf("%w: invalid key", identity.ErrInvalidInput)
+	}
+	if key == KeyEgressAllow {
+		if _, err := egress.ParseAllowlist(value); err != nil {
+			return fmt.Errorf("%w: %v", identity.ErrInvalidInput, err)
+		}
 	}
 	isSecret = isSecret || SecretKeys[key]
 	stored := value

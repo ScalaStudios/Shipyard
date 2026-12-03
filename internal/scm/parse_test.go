@@ -65,3 +65,23 @@ func TestParseGitHubPullRequestContext(t *testing.T) {
 		t.Fatal("body-only edit should not build")
 	}
 }
+
+func TestParsePullRequestFork(t *testing.T) {
+	cases := map[string]struct {
+		provider, event, body string
+		fork                  bool
+	}{
+		"same repo":      {"gitea", "pull_request", `{"action":"opened","pull_request":{"number":1,"head":{"ref":"x","sha":"a","repo":{"id":5,"full_name":"o/r"}},"base":{"repo":{"id":5,"full_name":"o/r"}}}}`, false},
+		"fork":           {"github", "pull_request", `{"action":"opened","pull_request":{"number":1,"head":{"ref":"main","sha":"a","repo":{"id":9,"full_name":"m/r"}},"base":{"repo":{"id":5,"full_name":"o/r"}}}}`, true},
+		"by name":        {"gitea", "pull_request", `{"action":"opened","pull_request":{"number":1,"head":{"ref":"x","sha":"a","repo":{"full_name":"O/R"}},"base":{"repo":{"full_name":"o/r"}}}}`, false},
+		"deleted fork":   {"github", "pull_request", `{"action":"opened","pull_request":{"number":1,"head":{"ref":"x","sha":"a","repo":null},"base":{"repo":{"id":5}}}}`, true},
+		"gitlab same":    {"gitlab", "Merge Request Hook", `{"object_kind":"merge_request","object_attributes":{"iid":1,"action":"open","source_project_id":3,"target_project_id":3}}`, false},
+		"gitlab fork":    {"gitlab", "Merge Request Hook", `{"object_kind":"merge_request","object_attributes":{"iid":1,"action":"open","source_project_id":4,"target_project_id":3}}`, true},
+		"gitlab unknown": {"gitlab", "Merge Request Hook", `{"object_kind":"merge_request","object_attributes":{"iid":1,"action":"open"}}`, true},
+	}
+	for name, c := range cases {
+		if got := ParseEvent(c.provider, c.event, []byte(c.body)).Fork; got != c.fork {
+			t.Errorf("%s: fork = %v, want %v", name, got, c.fork)
+		}
+	}
+}

@@ -149,6 +149,38 @@ func (s *Server) handleCreateEnvironment(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusCreated, map[string]any{"environment": env})
 }
 
+type environmentProtectionRequest struct {
+	Protected   bool     `json:"protected"`
+	AllowedRefs []string `json:"allowed_refs"`
+}
+
+func (s *Server) handleSetEnvironmentProtection(w http.ResponseWriter, r *http.Request) {
+	org, project, ok := s.projectAccess(w, r, rbac.PermOrgUpdate)
+	if !ok {
+		return
+	}
+	if !tokenAllowsEnvironment(r.Context(), r.PathValue("envID")) {
+		writeError(w, http.StatusForbidden, "token is not allowed to manage this environment")
+		return
+	}
+	var req environmentProtectionRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		return
+	}
+	before, after, err := s.releases.SetEnvironmentProtection(r.Context(), project.ID, r.PathValue("envID"), req.Protected, req.AllowedRefs)
+	if err != nil {
+		mapIdentityError(w, err)
+		return
+	}
+	s.recordAudit(r, "environment.protection_updated", "environment", after.ID, org.ID, map[string]any{
+		"project_id": project.ID, "environment": after.Slug,
+		"before": map[string]any{"protected": before.Protected, "allowed_refs": before.AllowedRefs},
+		"after":  map[string]any{"protected": after.Protected, "allowed_refs": after.AllowedRefs},
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"environment": after})
+}
+
 type releaseRequest struct {
 	Version     string   `json:"version"`
 	Title       string   `json:"title"`
@@ -226,11 +258,17 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusForbidden, "token is not allowed to deploy to this environment")
 		return
 	}
-	dep, slug, err := s.releases.CreateDeployment(r.Context(), project.ID, req.EnvironmentID, req.ReleaseID, currentUser(r).ID)
+	trust := runTrust(r.Context(), org.Role)
+	dep, slug, err := s.releases.CreateDeployment(r.Context(), project.ID, req.EnvironmentID, req.ReleaseID, currentUser(r).ID, trust.ProtectedAuthority)
+	if errors.Is(err, identity.ErrForbidden) {
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "deployment.created", "deployment", dep.ID, org.ID, map[string]any{"project_id": project.ID, "environment_id": dep.EnvironmentID, "release_id": dep.ReleaseID})
 	if slug == "" {
 		writeJSON(w, http.StatusCreated, map[string]any{"deployment": dep})
 		return
@@ -240,7 +278,12 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "environment deploy pipeline not found")
 		return
 	}
-	run, err := s.pipelines.StartRun(r.Context(), org.ID, project.ID, def.ID, currentUser(r).ID, "deployment", "", "", "")
+	var gitRef, gitSHA string
+	_ = s.pool.QueryRow(r.Context(), `
+		SELECT src.git_ref, src.git_sha FROM releases rel JOIN pipeline_runs src ON src.id = rel.run_id
+		WHERE rel.id = $1 AND rel.project_id = $2 AND src.event <> 'pull_request' AND src.scm_pr_number = 0
+	`, dep.ReleaseID, project.ID).Scan(&gitRef, &gitSHA)
+	run, err := s.pipelines.StartRun(r.Context(), org.ID, project.ID, def.ID, currentUser(r).ID, "deployment", "", gitRef, gitSHA, trust)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
@@ -447,7 +490,7 @@ func (s *Server) handleListOCITags(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	repo, err := s.registry.EnsureRepository(r.Context(), project.ID, r.PathValue("name"))
+	repo, err := s.registry.GetRepository(r.Context(), project.ID, r.PathValue("name"))
 	if err != nil {
 		mapIdentityError(w, err)
 		return

@@ -46,7 +46,7 @@ func (s *Server) fireSchedules(ctx context.Context, now time.Time) {
 		if err != nil || tag.RowsAffected() == 0 {
 			continue
 		}
-		run, err := s.pipelines.StartRun(ctx, f.orgID, f.projectID, f.pipelineID, f.actor, "schedule", "schedule", "refs/heads/"+f.branch, "")
+		run, err := s.pipelines.StartRun(ctx, f.orgID, f.projectID, f.pipelineID, f.actor, "schedule", "schedule", "refs/heads/"+f.branch, "", pipeline.Trust{ProtectedAuthority: true})
 		if err != nil {
 			continue
 		}

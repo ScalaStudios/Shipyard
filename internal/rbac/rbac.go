@@ -13,27 +13,28 @@ const (
 type Permission string
 
 const (
-	PermOrgRead          Permission = "org.read"
-	PermOrgUpdate        Permission = "org.update"
-	PermOrgManageMembers Permission = "org.manage_members"
-	PermProjectCreate    Permission = "project.create"
-	PermProjectRead      Permission = "project.read"
-	PermProjectUpdate    Permission = "project.update"
-	PermProjectDelete    Permission = "project.delete"
+	PermOrgRead           Permission = "org.read"
+	PermOrgUpdate         Permission = "org.update"
+	PermOrgManageMembers  Permission = "org.manage_members"
+	PermProjectCreate     Permission = "project.create"
+	PermProjectRead       Permission = "project.read"
+	PermProjectUpdate     Permission = "project.update"
+	PermProjectDelete     Permission = "project.delete"
+	PermEnvironmentDeploy Permission = "environment.deploy"
 )
 
 var rolePermissions = map[Role]map[Permission]struct{}{
 	RoleOwner: {
 		PermOrgRead: {}, PermOrgUpdate: {}, PermOrgManageMembers: {},
-		PermProjectCreate: {}, PermProjectRead: {}, PermProjectUpdate: {}, PermProjectDelete: {},
+		PermProjectCreate: {}, PermProjectRead: {}, PermProjectUpdate: {}, PermProjectDelete: {}, PermEnvironmentDeploy: {},
 	},
 	RoleAdmin: {
 		PermOrgRead: {}, PermOrgUpdate: {}, PermOrgManageMembers: {},
-		PermProjectCreate: {}, PermProjectRead: {}, PermProjectUpdate: {}, PermProjectDelete: {},
+		PermProjectCreate: {}, PermProjectRead: {}, PermProjectUpdate: {}, PermProjectDelete: {}, PermEnvironmentDeploy: {},
 	},
 	RoleMaintainer: {
 		PermOrgRead: {},
-		PermProjectCreate: {}, PermProjectRead: {}, PermProjectUpdate: {},
+		PermProjectCreate: {}, PermProjectRead: {}, PermProjectUpdate: {}, PermEnvironmentDeploy: {},
 	},
 	RoleDeveloper: {
 		PermOrgRead: {},

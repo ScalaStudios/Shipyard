@@ -2,14 +2,16 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
-	"os"
-	"slices"
 	"strings"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/audit"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/notifications"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/pipeline"
@@ -50,7 +52,7 @@ func (s *Server) handleListSCMConnections(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleCreateSCMConnection(w http.ResponseWriter, r *http.Request) {
-	org, project, ok := s.projectAccess(w, r, rbac.PermProjectUpdate)
+	org, project, ok := s.projectAccess(w, r, rbac.PermOrgUpdate)
 	if !ok {
 		return
 	}
@@ -77,9 +79,10 @@ func (s *Server) handleCreateSCMConnection(w http.ResponseWriter, r *http.Reques
 		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "scm_connection.created", "scm_connection", conn.ID, org.ID, map[string]any{"project_id": project.ID, "provider": conn.Provider, "repo": conn.RepoOwner + "/" + conn.RepoName})
 	out := map[string]any{
 		"connection":  conn,
-		"webhook_url": fmt.Sprintf("%s/api/v1/webhooks/%s?connection_id=%s", s.apiBaseURL(r), conn.Provider, conn.ID),
+		"webhook_url": s.connectionWebhookURL(r, conn),
 	}
 	if conn.WebhookSecret != "" {
 		out["webhook_secret"] = conn.WebhookSecret
@@ -88,7 +91,7 @@ func (s *Server) handleCreateSCMConnection(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleDeleteSCMConnection(w http.ResponseWriter, r *http.Request) {
-	_, project, ok := s.projectAccess(w, r, rbac.PermProjectUpdate)
+	org, project, ok := s.projectAccess(w, r, rbac.PermOrgUpdate)
 	if !ok {
 		return
 	}
@@ -96,7 +99,26 @@ func (s *Server) handleDeleteSCMConnection(w http.ResponseWriter, r *http.Reques
 		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "scm_connection.deleted", "scm_connection", r.PathValue("connectionID"), org.ID, map[string]any{"project_id": project.ID})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
+}
+
+func (s *Server) handleRotateSCMWebhookSecret(w http.ResponseWriter, r *http.Request) {
+	org, project, ok := s.projectAccess(w, r, rbac.PermOrgUpdate)
+	if !ok {
+		return
+	}
+	conn, err := s.scm.RotateWebhookSecret(r.Context(), project.ID, r.PathValue("connectionID"))
+	if err != nil {
+		mapIdentityError(w, err)
+		return
+	}
+	s.recordAudit(r, "scm_connection.webhook_secret_rotated", "scm_connection", conn.ID, org.ID, map[string]any{"project_id": project.ID})
+	writeJSON(w, http.StatusOK, map[string]any{"webhook_secret": conn.WebhookSecret, "webhook_url": s.connectionWebhookURL(r, conn)})
+}
+
+func (s *Server) connectionWebhookURL(r *http.Request, conn scm.Connection) string {
+	return fmt.Sprintf("%s/api/v1/webhooks/%s?connection_id=%s", s.apiBaseURL(r), conn.Provider, conn.ID)
 }
 
 func (s *Server) handleListWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
@@ -146,68 +168,94 @@ func (s *Server) handleMarkAllNotificationsRead(w http.ResponseWriter, r *http.R
 }
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
-		return
-	}
 	provider := scm.NormalizeProvider(r.PathValue("provider"))
-	connectionID := r.URL.Query().Get("connection_id")
-	projectID := r.URL.Query().Get("project_id")
-
-	eventType := scm.EventTypeFromHeaders(provider, r.Header)
 	deliveryID := scm.DeliveryIDFromHeaders(r.Header)
-	parsed := scm.ParseEvent(provider, eventType, body)
-
-	conn, connErr := s.scm.FindForWebhook(r.Context(), provider, projectID, connectionID, parsed.RepoOwner, parsed.RepoName)
-	secrets := []string{}
-	if connErr == nil {
-		secrets = append(secrets, conn.WebhookSecret)
-		if conn.InstallationID != "" {
-			secrets = append(secrets, s.settings.Values(r.Context())[keyGitHubAppWebhookSecret])
-		}
-		provider = conn.Provider
-		projectID = conn.ProjectID
+	if len(deliveryID) > 128 {
+		deliveryID = deliveryID[:128]
 	}
-	secrets = slices.DeleteFunc(secrets, func(v string) bool { return v == "" })
-	if len(secrets) == 0 {
-		if fallback := s.webhookSecret(r.Context()); fallback != "" {
-			secrets = append(secrets, fallback)
-		} else if env := os.Getenv("SHIPYARD_WEBHOOK_SECRET"); env != "" {
-			secrets = append(secrets, env)
-		}
-	}
-	if connErr == nil && len(secrets) == 0 {
-		writeError(w, http.StatusUnauthorized, "webhook secret not configured for this connection")
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
+	if err != nil {
+		s.rejectWebhook(w, r, http.StatusBadRequest, "invalid body", provider, deliveryID)
 		return
 	}
-	if len(secrets) > 0 && !slices.ContainsFunc(secrets, func(secret string) bool {
-		return scm.VerifyRequest(provider, secret, r.Header, body)
-	}) {
-		writeError(w, http.StatusUnauthorized, "invalid signature")
+	parsed := scm.ParseEvent(provider, scm.EventTypeFromHeaders(provider, r.Header), body)
+	candidates, err := s.scm.FindForWebhook(r.Context(), provider, r.URL.Query().Get("connection_id"), parsed.RepoOwner, parsed.RepoName)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	appSecret := s.settings.Values(r.Context())[keyGitHubAppWebhookSecret]
+	var verified []scm.Connection
+	for _, c := range candidates {
+		if scm.VerifyRequest(c.Provider, c.WebhookSecret, r.Header, body) ||
+			(c.InstallationID != "" && scm.VerifyRequest(c.Provider, appSecret, r.Header, body)) {
+			verified = append(verified, c)
+		}
+	}
+	if len(verified) == 0 {
+		if scm.Family(provider) == "github" && scm.VerifyRequest(provider, appSecret, r.Header, body) {
+			writeJSON(w, http.StatusAccepted, map[string]any{"status": "ignored", "reason": "no matching scm connection"})
+			return
+		}
+		s.rejectWebhook(w, r, http.StatusUnauthorized, "invalid signature", provider, deliveryID)
 		return
 	}
 
+	sum := sha256.Sum256(body)
+	keys := []string{"sha256:" + hex.EncodeToString(sum[:])}
+	if deliveryID != "" {
+		keys = append(keys, "id:"+deliveryID)
+	}
 	summary := parsed.EventType
 	if parsed.Title != "" {
 		summary = parsed.Title
 	}
-	status := "accepted"
-	runID := ""
-	errMsg := ""
-
-	if connErr != nil {
-		status = "ignored"
-		errMsg = "no matching scm connection"
-		_, _ = s.scm.RecordDelivery(r.Context(), scm.DeliveryInput{
-			Provider: provider, EventType: parsed.EventType, DeliveryID: deliveryID,
-			Status: status, ErrorMessage: errMsg, Summary: summary, Payload: json.RawMessage(body),
-			ProjectID: projectID,
+	var result map[string]any
+	for _, c := range verified {
+		claimed, err := s.scm.ClaimDelivery(r.Context(), c.ID, keys)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		if !claimed {
+			continue
+		}
+		status, runID, errMsg := "failed", "", ""
+		conn, err := s.scm.GetByID(r.Context(), c.ID)
+		if err != nil {
+			conn, errMsg = c, err.Error()
+		} else {
+			status, runID, errMsg = s.routeWebhook(r, conn, parsed)
+		}
+		d, _ := s.scm.RecordDelivery(r.Context(), scm.DeliveryInput{
+			ConnectionID: conn.ID, OrganizationID: conn.OrganizationID, ProjectID: conn.ProjectID,
+			Provider: conn.Provider, EventType: parsed.EventType, DeliveryID: deliveryID,
+			Status: status, RunID: runID, ErrorMessage: errMsg, Summary: summary, Payload: json.RawMessage(body),
 		})
-		writeJSON(w, http.StatusAccepted, map[string]any{"status": status, "reason": errMsg})
+		result = map[string]any{"status": status, "delivery_id": d.ID, "run_id": runID, "error": errMsg}
+	}
+	if result == nil {
+		s.rejectWebhook(w, r, http.StatusConflict, "duplicate delivery", provider, deliveryID)
 		return
 	}
+	writeJSON(w, http.StatusAccepted, result)
+}
 
+func (s *Server) rejectWebhook(w http.ResponseWriter, r *http.Request, code int, reason, provider, deliveryID string) {
+	ip := clientIP(r)
+	if !s.webhookRejects.blocked(ip) {
+		s.webhookRejects.fail(ip)
+		slog.Warn("webhook rejected", "reason", reason, "provider", provider, "delivery_id", deliveryID, "ip", ip)
+		_ = s.audit.Record(r.Context(), audit.Event{
+			Action: "webhook.rejected", ResourceType: "webhook", ResourceID: deliveryID, IP: ip, UserAgent: r.UserAgent(),
+			Metadata: map[string]any{"provider": provider, "reason": reason, "status": code},
+		})
+	}
+	writeError(w, code, reason)
+}
+
+func (s *Server) routeWebhook(r *http.Request, conn scm.Connection, parsed scm.ParsedEvent) (status, runID, errMsg string) {
+	status = "accepted"
 	switch {
 	case !conn.Enabled:
 		status = "ignored"
@@ -246,7 +294,8 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 				status = "failed"
 				errMsg = "no actor for webhook run"
 			} else {
-				run, serr := s.pipelines.StartRun(r.Context(), conn.OrganizationID, conn.ProjectID, pipelineID, actor, "webhook", parsed.EventType, parsed.GitRef, parsed.GitSHA)
+				run, serr := s.pipelines.StartRun(r.Context(), conn.OrganizationID, conn.ProjectID, pipelineID, actor, "webhook", parsed.EventType, parsed.GitRef, parsed.GitSHA,
+					pipeline.Trust{ProtectedAuthority: s.pushAuthority(r.Context(), conn, parsed), Untrusted: parsed.Fork})
 				if serr != nil {
 					status = "failed"
 					errMsg = serr.Error()
@@ -283,18 +332,18 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	return status, runID, errMsg
+}
 
-	d, _ := s.scm.RecordDelivery(r.Context(), scm.DeliveryInput{
-		ConnectionID: conn.ID, OrganizationID: conn.OrganizationID, ProjectID: conn.ProjectID,
-		Provider: provider, EventType: parsed.EventType, DeliveryID: deliveryID,
-		Status: status, RunID: runID, ErrorMessage: errMsg, Summary: summary, Payload: json.RawMessage(body),
-	})
-	writeJSON(w, http.StatusAccepted, map[string]any{
-		"status":      status,
-		"delivery_id": d.ID,
-		"run_id":      runID,
-		"error":       errMsg,
-	})
+func (s *Server) pushAuthority(ctx context.Context, conn scm.Connection, parsed scm.ParsedEvent) bool {
+	if pipeline.NormalizeEvent(parsed.EventType) != "push" || conn.CreatedBy == "" {
+		return false
+	}
+	if _, _, err := s.orgs.Require(ctx, conn.CreatedBy, conn.OrganizationID, rbac.PermOrgUpdate); err != nil {
+		return false
+	}
+	verified, _ := scm.RefPointsTo(ctx, conn, parsed.GitRef, parsed.GitSHA)
+	return verified
 }
 
 func (s *Server) pipelineMatchesEvent(ctx context.Context, projectID, pipelineID string, parsed scm.ParsedEvent) bool {

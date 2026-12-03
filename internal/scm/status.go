@@ -5,11 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 )
 
 type StatusInput struct {
@@ -49,7 +50,7 @@ func PostCommitStatus(ctx context.Context, in StatusInput) error {
 	if in.Connection.AccessToken == "" || in.GitSHA == "" || in.State == "" {
 		return nil
 	}
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := egress.Forge.Client(12 * time.Second)
 	switch Family(in.Connection.Provider) {
 	case "github":
 		return postGitHubStatus(ctx, client, in)
@@ -127,14 +128,6 @@ func postGitLabStatus(ctx context.Context, client *http.Client, in StatusInput) 
 }
 
 func sendStatus(client *http.Client, req *http.Request, label string) error {
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode >= 300 {
-		return fmt.Errorf("%s: %s", label, strings.TrimSpace(string(body)))
-	}
-	return nil
+	_, err := egress.Do(client, req, label)
+	return err
 }

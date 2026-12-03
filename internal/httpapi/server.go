@@ -5,15 +5,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/artifacts"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/audit"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/cluster"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/discord"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/notifications"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/oci"
@@ -33,49 +34,47 @@ import (
 )
 
 type Options struct {
-	AllowRegister bool
-	SessionTTL    time.Duration
-	NodeID        string
-	SecretsKey    string
-	WebhookSecret string
-	PublicURL     string
-	APIURL        string
-	OIDC          []oidc.ProviderConfig
-	ForgeOAuth    []oidc.ProviderConfig
-}
-
-type pendingInstall struct {
-	InstallationID string
-	At             time.Time
+	AllowRegister  bool
+	SessionTTL     time.Duration
+	NodeID         string
+	SecretsKey     string
+	WebhookSecret  string
+	PublicURL      string
+	APIURL         string
+	OIDC           []oidc.ProviderConfig
+	ForgeOAuth     []oidc.ProviderConfig
+	TrustedProxies []netip.Prefix
+	ClientIPHeader string
+	DevCORS        bool
 }
 
 type Server struct {
-	pool            *pgxpool.Pool
-	store           storage.Store
-	identity        *identity.Service
-	orgs            *orgs.Service
-	audit           *audit.Logger
-	pipelines       *pipeline.Service
-	runners         *runners.Service
-	artifacts       *artifacts.Service
-	releases        *releases.Service
-	packages        *packages.Service
-	registry        *registry.Service
-	cluster         *cluster.Service
-	oci             *oci.Distribution
-	secrets         *secrets.Box
-	oidc            *oidc.Service
-	settings        *settings.Service
-	forgeOAuth      *oidc.Service
-	scm             *scm.Service
-	notifications   *notifications.Service
-	discord         *discord.Service
-	pendingMu       sync.Mutex
-	pendingInstalls map[string]pendingInstall
-	opts            Options
-	started         time.Time
-	mux             *http.ServeMux
-	tokenFailures   *failureLimiter
+	pool           *pgxpool.Pool
+	store          storage.Store
+	identity       *identity.Service
+	orgs           *orgs.Service
+	audit          *audit.Logger
+	pipelines      *pipeline.Service
+	runners        *runners.Service
+	artifacts      *artifacts.Service
+	releases       *releases.Service
+	packages       *packages.Service
+	registry       *registry.Service
+	cluster        *cluster.Service
+	oci            *oci.Distribution
+	secrets        *secrets.Box
+	oidc           *oidc.Service
+	settings       *settings.Service
+	forgeOAuth     *oidc.Service
+	scm            *scm.Service
+	notifications  *notifications.Service
+	discord        *discord.Service
+	opts           Options
+	started        time.Time
+	mux            *http.ServeMux
+	tokenFailures  *failureLimiter
+	loginFailures  *failureLimiter
+	webhookRejects *failureLimiter
 }
 
 func New(pool *pgxpool.Pool, store storage.Store, opts Options) *Server {
@@ -90,33 +89,35 @@ func New(pool *pgxpool.Pool, store storage.Store, opts Options) *Server {
 		}
 	}
 	s := &Server{
-		pool:            pool,
-		store:           store,
-		identity:        identity.New(pool),
-		orgs:            orgs.New(pool),
-		audit:           audit.New(pool),
-		pipelines:       pipeline.NewService(pool),
-		runners:         runners.New(pool),
-		artifacts:       artifacts.New(pool, store),
-		releases:        releases.New(pool),
-		packages:        packages.New(pool, store),
-		registry:        reg,
-		cluster:         cluster.New(pool, opts.NodeID),
-		oci:             oci.NewDistribution(pool, store, reg),
-		oidc:            oidc.New(opts.OIDC),
-		forgeOAuth:      oidc.New(opts.ForgeOAuth),
-		settings:        settings.New(pool, box),
-		scm:             scm.New(pool, box),
-		notifications:   notifications.New(pool),
-		discord:         discord.New(pool, opts.PublicURL, box),
-		pendingInstalls: map[string]pendingInstall{},
-		opts:            opts,
-		started:         time.Now().UTC(),
-		mux:             http.NewServeMux(),
-		tokenFailures:   newFailureLimiter(20, time.Minute),
+		pool:           pool,
+		store:          store,
+		identity:       identity.New(pool),
+		orgs:           orgs.New(pool),
+		audit:          audit.New(pool),
+		pipelines:      pipeline.NewService(pool),
+		runners:        runners.New(pool),
+		artifacts:      artifacts.New(pool, store),
+		releases:       releases.New(pool),
+		packages:       packages.New(pool, store),
+		registry:       reg,
+		cluster:        cluster.New(pool, opts.NodeID),
+		oci:            oci.NewDistribution(pool, store, reg),
+		oidc:           oidc.New(opts.OIDC),
+		forgeOAuth:     oidc.New(opts.ForgeOAuth),
+		settings:       settings.New(pool, box),
+		scm:            scm.New(pool, box),
+		notifications:  notifications.New(pool),
+		discord:        discord.New(pool, opts.PublicURL, box),
+		opts:           opts,
+		started:        time.Now().UTC(),
+		mux:            http.NewServeMux(),
+		tokenFailures:  newFailureLimiter(20, time.Minute),
+		loginFailures:  newFailureLimiter(10, 15*time.Minute),
+		webhookRejects: newFailureLimiter(30, time.Minute),
 	}
 	s.secrets = box
 	s.scm.SetInstallationTokenFunc(s.installationToken)
+	egress.SetAllowlistSource(func(ctx context.Context) string { return s.settings.Values(ctx)[settings.KeyEgressAllow] })
 	s.reloadAuthProviders(context.Background())
 	s.routes()
 	go s.background()
@@ -124,7 +125,7 @@ func New(pool *pgxpool.Pool, store storage.Store, opts Options) *Server {
 }
 
 func (s *Server) Handler() http.Handler {
-	return s.withCORS(s.mux)
+	return s.withClientIP(s.withCORS(withSecurityHeaders(s.mux)))
 }
 
 func (s *Server) routes() {
@@ -148,6 +149,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/me/sessions", s.requireAuth(s.handleListSessions))
 	s.mux.HandleFunc("DELETE /api/v1/me/sessions/{sessionID}", s.requireAuth(s.handleRevokeSession))
 	s.mux.HandleFunc("GET /api/v1/me/activity", s.requireAuth(s.handleMyActivity))
+	s.mux.HandleFunc("POST /api/v1/me/identities/{provider}", s.requireAuth(s.handleOIDCLinkStart))
 	s.mux.HandleFunc("GET /api/v1/access/permissions", s.requireAuth(s.handleListPermissions))
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/audit", s.requireAuth(s.handleOrgAudit))
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/service-accounts", s.requireAuth(s.handleListServiceAccounts))
@@ -206,6 +208,7 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/projects/{projectID}/environments", s.requireAuth(s.handleListEnvironments))
 	s.mux.HandleFunc("POST /api/v1/orgs/{orgID}/projects/{projectID}/environments", s.requireAuth(s.handleCreateEnvironment))
+	s.mux.HandleFunc("PUT /api/v1/orgs/{orgID}/projects/{projectID}/environments/{envID}/protection", s.requireAuth(s.handleSetEnvironmentProtection))
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/projects/{projectID}/releases", s.requireAuth(s.handleListReleases))
 	s.mux.HandleFunc("POST /api/v1/orgs/{orgID}/projects/{projectID}/releases", s.requireAuth(s.handleCreateRelease))
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/projects/{projectID}/deployments", s.requireAuth(s.handleListDeployments))
@@ -229,6 +232,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections", s.requireAuth(s.handleListSCMConnections))
 	s.mux.HandleFunc("POST /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections", s.requireAuth(s.handleCreateSCMConnection))
 	s.mux.HandleFunc("DELETE /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections/{connectionID}", s.requireAuth(s.handleDeleteSCMConnection))
+	s.mux.HandleFunc("POST /api/v1/orgs/{orgID}/projects/{projectID}/scm/connections/{connectionID}/webhook-secret", s.requireAuth(s.handleRotateSCMWebhookSecret))
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/projects/{projectID}/webhooks/deliveries", s.requireAuth(s.handleListWebhookDeliveries))
 	s.mux.HandleFunc("GET /api/v1/forge/oauth/providers", s.requireAuth(s.handleListForgeOAuthProviders))
 	s.mux.HandleFunc("GET /api/v1/forge/github-app", s.requireAuth(s.handleGitHubAppStatus))
@@ -252,7 +256,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/settings/auth-providers", s.requireAdmin(s.handleListAuthProviders))
 	s.mux.HandleFunc("POST /api/v1/settings/auth-providers", s.requireAdmin(s.handleUpsertAuthProvider))
 	s.mux.HandleFunc("DELETE /api/v1/settings/auth-providers/{providerID}", s.requireAdmin(s.handleDeleteAuthProvider))
-	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/forge/oauth/{provider}/start", s.requireAuth(s.handleForgeOAuthStart))
+	s.mux.HandleFunc("POST /api/v1/orgs/{orgID}/forge/oauth/{provider}/start", s.requireAuth(s.handleForgeOAuthStart))
 	s.mux.HandleFunc("GET /api/v1/forge/oauth/{provider}/callback", s.requireAuth(s.handleForgeOAuthCallback))
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/forge/credentials", s.requireAuth(s.handleListForgeCredentials))
 	s.mux.HandleFunc("POST /api/v1/orgs/{orgID}/forge/credentials", s.requireAuth(s.handleCreateForgeCredential))
@@ -386,8 +390,4 @@ func (s *Server) apiURL(ctx context.Context) string {
 
 func (s *Server) allowRegister(ctx context.Context) bool {
 	return s.settings.BoolOr(ctx, settings.KeyAllowRegister, s.opts.AllowRegister)
-}
-
-func (s *Server) webhookSecret(ctx context.Context) string {
-	return s.settings.GetOr(ctx, settings.KeyWebhookSecret, s.opts.WebhookSecret)
 }

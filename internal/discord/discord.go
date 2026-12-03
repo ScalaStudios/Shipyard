@@ -6,8 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/secrets"
 )
@@ -36,6 +38,20 @@ type Integration struct {
 	BotToken       string    `json:"-"`
 }
 
+var (
+	policy      = &egress.Policy{Hosts: []string{"discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com", "canary.discordapp.com", "ptb.discordapp.com"}}
+	webhookPath = regexp.MustCompile(`^/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$`)
+	snowflake   = regexp.MustCompile(`^[0-9]+$`)
+)
+
+func ValidateWebhookURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Port() != "" || !webhookPath.MatchString(u.Path) || policy.CheckURL(context.Background(), raw) != nil {
+		return fmt.Errorf("%w: webhook_url must be an https://discord.com/api/webhooks/... URL", identity.ErrInvalidInput)
+	}
+	return nil
+}
+
 type Service struct {
 	mu        sync.RWMutex
 	pool      *pgxpool.Pool
@@ -48,7 +64,7 @@ func New(pool *pgxpool.Pool, publicURL string, box *secrets.Box) *Service {
 	return &Service{
 		pool:      pool,
 		publicURL: strings.TrimRight(publicURL, "/"),
-		client:    &http.Client{Timeout: 12 * time.Second},
+		client:    policy.Client(12 * time.Second),
 		secrets:   box,
 	}
 }
@@ -92,11 +108,13 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Integration, erro
 	if mode != "webhook" && mode != "bot" {
 		return Integration{}, fmt.Errorf("%w: mode must be webhook or bot", identity.ErrInvalidInput)
 	}
-	if mode == "webhook" && strings.TrimSpace(in.WebhookURL) == "" {
-		return Integration{}, fmt.Errorf("%w: webhook_url required", identity.ErrInvalidInput)
+	if mode == "webhook" {
+		if err := ValidateWebhookURL(strings.TrimSpace(in.WebhookURL)); err != nil {
+			return Integration{}, err
+		}
 	}
-	if mode == "bot" && (strings.TrimSpace(in.BotToken) == "" || strings.TrimSpace(in.ChannelID) == "") {
-		return Integration{}, fmt.Errorf("%w: bot_token and channel_id required", identity.ErrInvalidInput)
+	if mode == "bot" && (strings.TrimSpace(in.BotToken) == "" || !snowflake.MatchString(strings.TrimSpace(in.ChannelID))) {
+		return Integration{}, fmt.Errorf("%w: bot_token and a numeric channel_id required", identity.ErrInvalidInput)
 	}
 	if strings.TrimSpace(in.ProjectID) != "" {
 		var ok int
@@ -235,43 +253,32 @@ func (s *Service) send(ctx context.Context, integ Integration, ev Event) error {
 	raw, _ := json.Marshal(payload)
 	switch integ.Mode {
 	case "bot":
-		url := fmt.Sprintf("https://discord.com/api/v10/channels/%s/messages", integ.ChannelID)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
+		if !snowflake.MatchString(integ.ChannelID) {
+			return fmt.Errorf("%w: channel_id must be numeric", identity.ErrInvalidInput)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://discord.com/api/v10/channels/"+integ.ChannelID+"/messages", bytes.NewReader(raw))
 		if err != nil {
 			return err
 		}
 		req.Header.Set("Authorization", "Bot "+integ.BotToken)
 		req.Header.Set("Content-Type", "application/json")
-		res, err := s.client.Do(req)
-		if err != nil {
+		_, err = egress.Do(s.client, req, "discord bot")
+		return err
+	default:
+		if err := ValidateWebhookURL(integ.WebhookURL); err != nil {
 			return err
 		}
-		defer res.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-		if res.StatusCode >= 300 {
-			return fmt.Errorf("discord bot: %s", strings.TrimSpace(string(body)))
+		endpoint := integ.WebhookURL
+		if !strings.Contains(endpoint, "?") {
+			endpoint += "?wait=false"
 		}
-		return nil
-	default:
-		url := integ.WebhookURL
-		if !strings.Contains(url, "?") {
-			url += "?wait=false"
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
 		if err != nil {
 			return err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		res, err := s.client.Do(req)
-		if err != nil {
-			return err
-		}
-		defer res.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-		if res.StatusCode >= 300 {
-			return fmt.Errorf("discord webhook: %s", strings.TrimSpace(string(body)))
-		}
-		return nil
+		_, err = egress.Do(s.client, req, "discord webhook")
+		return err
 	}
 }
 

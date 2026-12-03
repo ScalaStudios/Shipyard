@@ -5,11 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 )
 
 type CommentInput struct {
@@ -30,7 +31,7 @@ func PostStatusComment(ctx context.Context, in CommentInput) (CommentResult, err
 		return CommentResult{}, nil
 	}
 	family := Family(in.Connection.Provider)
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := egress.Forge.Client(12 * time.Second)
 	switch family {
 	case "github":
 		return postGitHubPRComment(ctx, client, in)
@@ -54,14 +55,9 @@ func postGitHubPRComment(ctx context.Context, client *http.Client, in CommentInp
 	req.Header.Set("Authorization", "Bearer "+in.Connection.AccessToken)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Content-Type", "application/json")
-	res, err := client.Do(req)
+	body, err := egress.Do(client, req, "github comment")
 	if err != nil {
 		return CommentResult{}, err
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode >= 300 {
-		return CommentResult{}, fmt.Errorf("github comment: %s", strings.TrimSpace(string(body)))
 	}
 	var parsed struct {
 		ID  int64  `json:"id"`
@@ -82,14 +78,9 @@ func postGiteaPRComment(ctx context.Context, client *http.Client, in CommentInpu
 	}
 	req.Header.Set("Authorization", "token "+in.Connection.AccessToken)
 	req.Header.Set("Content-Type", "application/json")
-	res, err := client.Do(req)
+	body, err := egress.Do(client, req, "gitea comment")
 	if err != nil {
 		return CommentResult{}, err
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode >= 300 {
-		return CommentResult{}, fmt.Errorf("gitea comment: %s", strings.TrimSpace(string(body)))
 	}
 	var parsed struct {
 		ID  int64  `json:"id"`
@@ -110,14 +101,9 @@ func postGitLabMRNote(ctx context.Context, client *http.Client, in CommentInput)
 	}
 	req.Header.Set("PRIVATE-TOKEN", in.Connection.AccessToken)
 	req.Header.Set("Content-Type", "application/json")
-	res, err := client.Do(req)
+	body, err := egress.Do(client, req, "gitlab note")
 	if err != nil {
 		return CommentResult{}, err
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode >= 300 {
-		return CommentResult{}, fmt.Errorf("gitlab note: %s", strings.TrimSpace(string(body)))
 	}
 	var parsed struct {
 		ID int64 `json:"id"`

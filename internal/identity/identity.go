@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/auth"
@@ -21,6 +22,11 @@ var (
 	ErrInvalidInput   = errors.New("invalid input")
 	ErrForbidden      = errors.New("forbidden")
 )
+
+func IsUUID(s string) bool {
+	var u pgtype.UUID
+	return u.Scan(s) == nil
+}
 
 const (
 	ScopeRegistryRead  = "registry:read"
@@ -81,11 +87,18 @@ func (s *Service) UserCount(ctx context.Context) (int64, error) {
 }
 
 func (s *Service) CreateUser(ctx context.Context, username, email, displayName, password string) (User, error) {
+	return s.createUser(ctx, username, email, displayName, password, true)
+}
+
+func (s *Service) createUser(ctx context.Context, username, email, displayName, password string, bootstrapAdmin bool) (User, error) {
 	username = strings.TrimSpace(username)
 	email = strings.TrimSpace(strings.ToLower(email))
 	displayName = strings.TrimSpace(displayName)
 	if username == "" || email == "" {
 		return User{}, fmt.Errorf("%w: username and email are required", ErrInvalidInput)
+	}
+	if strings.Contains(username, "@") {
+		return User{}, fmt.Errorf("%w: username cannot contain @", ErrInvalidInput)
 	}
 	if displayName == "" {
 		displayName = username
@@ -98,9 +111,9 @@ func (s *Service) CreateUser(ctx context.Context, username, email, displayName, 
 	var u User
 	err = s.pool.QueryRow(ctx, `
 		INSERT INTO users (username, email, display_name, password_hash, is_admin)
-		VALUES ($1, $2, $3, $4, NOT EXISTS (SELECT 1 FROM users))
+		VALUES ($1, $2, $3, $4, $5 AND NOT EXISTS (SELECT 1 FROM users))
 		RETURNING id, username, email, display_name, is_active, is_admin, created_at
-	`, username, email, displayName, hash).Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.IsActive, &u.IsAdmin, &u.CreatedAt)
+	`, username, email, displayName, hash, bootstrapAdmin).Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.IsActive, &u.IsAdmin, &u.CreatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return User{}, ErrConflict
@@ -119,7 +132,7 @@ func (s *Service) Authenticate(ctx context.Context, login, password string) (Use
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, username, email, display_name, is_active, is_admin, created_at, password_hash
 		FROM users
-		WHERE (lower(username) = lower($1) OR lower(email) = lower($1)) AND service_account_org_id IS NULL
+		WHERE `+loginMatch(login)+` AND service_account_org_id IS NULL
 	`, login).Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.IsActive, &u.IsAdmin, &u.CreatedAt, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthorized
@@ -153,81 +166,103 @@ func (s *Service) GetUserByEmail(ctx context.Context, email string) (User, error
 	return u, err
 }
 
-func (s *Service) FindUser(ctx context.Context, login string) (User, error) {
+func loginMatch(login string) string {
+	if strings.Contains(login, "@") {
+		return "lower(email) = lower($1)"
+	}
+	return "lower(username) = lower($1)"
+}
+
+func (s *Service) FindUser(ctx context.Context, orgID, login string) (User, error) {
 	login = strings.TrimSpace(login)
 	var u User
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, username, email, display_name, is_active, is_admin, created_at
 		FROM users
-		WHERE lower(username) = lower($1) OR lower(email) = lower($1)
-	`, login).Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.IsActive, &u.IsAdmin, &u.CreatedAt)
+		WHERE `+loginMatch(login)+` AND (service_account_org_id IS NULL OR service_account_org_id::text = $2)
+	`, login, orgID).Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.IsActive, &u.IsAdmin, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
 	return u, err
 }
 
-func (s *Service) EnsureOIDCUser(ctx context.Context, provider, subject, username, email, displayName string, emailVerified bool) (User, error) {
-	if subject != "" {
-		var u User
-		err := s.pool.QueryRow(ctx, `
-			SELECT u.id, u.username, u.email, u.display_name, u.is_active, u.is_admin, u.created_at
-			FROM user_identities i
-			JOIN users u ON u.id = i.user_id
-			WHERE i.provider = $1 AND i.subject = $2 AND u.is_active
-		`, provider, subject).Scan(&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.IsActive, &u.IsAdmin, &u.CreatedAt)
-		if err == nil {
-			return u, nil
+func (s *Service) EnsureOIDCUser(ctx context.Context, provider, issuer, subject, username, email, displayName string, emailVerified bool) (User, bool, error) {
+	if subject == "" {
+		return User{}, false, fmt.Errorf("%w: identity provider returned no subject", ErrInvalidInput)
+	}
+	var (
+		u          User
+		identityID string
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT i.id, u.id, u.username, u.email, u.display_name, u.is_active, u.is_admin, u.created_at
+		FROM user_identities i
+		JOIN users u ON u.id = i.user_id
+		WHERE i.provider = $1 AND i.issuer IN ($2, '') AND i.subject = $3
+	`, provider, issuer, subject).Scan(&identityID, &u.ID, &u.Username, &u.Email, &u.DisplayName, &u.IsActive, &u.IsAdmin, &u.CreatedAt)
+	if err == nil {
+		if !u.IsActive {
+			return User{}, false, ErrUnauthorized
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return User{}, err
-		}
+		_, err = s.pool.Exec(ctx, `UPDATE user_identities SET issuer = $2 WHERE id = $1 AND issuer = ''`, identityID, issuer)
+		return u, false, err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return User{}, false, err
 	}
 
 	email = strings.TrimSpace(strings.ToLower(email))
 	if email == "" {
-		return User{}, fmt.Errorf("%w: username and email are required", ErrInvalidInput)
+		return User{}, false, fmt.Errorf("%w: username and email are required", ErrInvalidInput)
 	}
-
-	if existing, err := s.GetUserByEmail(ctx, email); err == nil {
-		if !emailVerified {
-			return User{}, fmt.Errorf("%w: this email is already registered; sign in with your password or a verified provider", ErrForbidden)
-		}
-		if subject != "" {
-			if err := s.linkIdentity(ctx, existing.ID, provider, subject); err != nil {
-				return User{}, err
-			}
-		}
-		return existing, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return User{}, err
-	}
-
 	if !emailVerified {
-		return User{}, fmt.Errorf("%w: your identity provider did not confirm your email address", ErrForbidden)
+		return User{}, false, fmt.Errorf("%w: your identity provider did not confirm your email address", ErrForbidden)
+	}
+	if _, err := s.GetUserByEmail(ctx, email); err == nil {
+		return User{}, false, fmt.Errorf("%w: an account with this email already exists; sign in to it and link this provider", ErrConflict)
+	} else if !errors.Is(err, ErrNotFound) {
+		return User{}, false, err
 	}
 	password, err := auth.NewToken(24)
 	if err != nil {
-		return User{}, err
+		return User{}, false, err
 	}
-	u, err := s.CreateUser(ctx, username, email, displayName, password)
+	u, err = s.createUser(ctx, username, email, displayName, password, false)
 	if err != nil {
-		return User{}, err
+		return User{}, false, err
 	}
-	if subject != "" {
-		if err := s.linkIdentity(ctx, u.ID, provider, subject); err != nil {
-			return User{}, err
-		}
+	if err := s.LinkIdentity(ctx, u.ID, provider, issuer, subject); err != nil {
+		return User{}, false, err
 	}
-	return u, nil
+	return u, true, nil
 }
 
-func (s *Service) linkIdentity(ctx context.Context, userID, provider, subject string) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO user_identities (user_id, provider, subject)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (provider, subject) DO NOTHING
-	`, userID, provider, subject)
+func (s *Service) LinkIdentity(ctx context.Context, userID, provider, issuer, subject string) error {
+	if subject == "" {
+		return fmt.Errorf("%w: identity provider returned no subject", ErrInvalidInput)
+	}
+	var owner string
+	err := s.pool.QueryRow(ctx, `
+		SELECT user_id::text FROM user_identities
+		WHERE provider = $1 AND issuer IN ($2, '') AND subject = $3
+	`, provider, issuer, subject).Scan(&owner)
+	if err == nil {
+		if owner != userID {
+			return ErrConflict
+		}
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `
+		INSERT INTO user_identities (user_id, provider, issuer, subject)
+		VALUES ($1, $2, $3, $4)
+	`, userID, provider, issuer, subject)
+	if err != nil && isUniqueViolation(err) {
+		return ErrConflict
+	}
 	return err
 }
 

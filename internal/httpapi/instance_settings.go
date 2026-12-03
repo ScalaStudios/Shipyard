@@ -18,6 +18,8 @@ import (
 
 const maxAvatarBytes = 2 << 20
 
+var avatarTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
+
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		if !currentUser(r).IsAdmin {
@@ -154,6 +156,7 @@ func (s *Server) handleUpdateInstanceUser(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
+	s.recordAudit(r, "user.updated", "user", r.PathValue("userID"), "", map[string]any{"username": username, "email": email})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "saved"})
 }
 
@@ -191,6 +194,7 @@ func (s *Server) handleSetUserPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	s.recordAudit(r, "user.password_set", "user", target, "", nil)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "saved"})
 }
 
@@ -211,10 +215,6 @@ func (s *Server) handleDeleteMyAvatar(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) storeAvatar(w http.ResponseWriter, r *http.Request, userID string) {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "image/") {
-		writeError(w, http.StatusUnsupportedMediaType, "avatar must be an image")
-		return
-	}
 	body, err := readBodyLimited(r, maxAvatarBytes+1)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "could not read image")
@@ -226,6 +226,10 @@ func (s *Server) storeAvatar(w http.ResponseWriter, r *http.Request, userID stri
 	}
 	if len(body) > maxAvatarBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, "image must be 2 MB or smaller")
+		return
+	}
+	if !avatarTypes[http.DetectContentType(body)] {
+		writeError(w, http.StatusUnsupportedMediaType, "avatar must be a PNG, JPEG, GIF or WebP image")
 		return
 	}
 	info, err := s.store.Put(r.Context(), "", bytes.NewReader(body), int64(len(body)))
@@ -280,11 +284,12 @@ func (s *Server) handleGetUserAvatar(w http.ResponseWriter, r *http.Request) {
 	defer rc.Close()
 	head := make([]byte, 512)
 	n, readErr := io.ReadFull(rc, head)
-	if n == 0 {
+	contentType := http.DetectContentType(head[:n])
+	if n == 0 || !avatarTypes[contentType] {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	w.Header().Set("Content-Type", http.DetectContentType(head[:n]))
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	if info.Size > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
@@ -330,6 +335,7 @@ func (s *Server) handleSetUserActive(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.recordAudit(r, "user.active_changed", "user", target, "", map[string]any{"is_active": req.IsActive})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "saved", "is_active": req.IsActive})
 }
 
@@ -359,6 +365,7 @@ func (s *Server) handleCreateInstanceUser(w http.ResponseWriter, r *http.Request
 		}
 		user.IsAdmin = true
 	}
+	s.recordAudit(r, "user.created", "user", user.ID, "", map[string]any{"username": user.Username, "is_admin": user.IsAdmin})
 	writeJSON(w, http.StatusCreated, map[string]any{"user": user})
 }
 
@@ -386,6 +393,7 @@ func (s *Server) handleSetInstanceAdmin(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
+	s.recordAudit(r, "user.admin_changed", "user", target, "", map[string]any{"is_admin": req.IsAdmin})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "saved", "is_admin": req.IsAdmin})
 }
 
@@ -414,6 +422,7 @@ func (s *Server) handleSetInstanceSetting(w http.ResponseWriter, r *http.Request
 		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "instance.setting_changed", "instance_setting", req.Key, "", map[string]any{"is_secret": req.IsSecret})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "saved"})
 }
 
@@ -463,6 +472,7 @@ func (s *Server) handleUpsertAuthProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.reloadAuthProviders(r.Context())
+	s.recordAudit(r, "auth_provider.saved", "auth_provider", provider.ID, "", map[string]any{"name": provider.Name, "purpose": provider.Purpose})
 	writeJSON(w, http.StatusOK, map[string]any{"provider": provider})
 }
 
@@ -476,5 +486,6 @@ func (s *Server) handleDeleteAuthProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.reloadAuthProviders(r.Context())
+	s.recordAudit(r, "auth_provider.deleted", "auth_provider", r.PathValue("providerID"), "", map[string]any{"purpose": purpose})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }

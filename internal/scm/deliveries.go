@@ -61,6 +61,26 @@ func (s *Service) RecordDelivery(ctx context.Context, in DeliveryInput) (Deliver
 	return d, err
 }
 
+func (s *Service) ClaimDelivery(ctx context.Context, connectionID string, keys []string) (bool, error) {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM webhook_replay_guard WHERE received_at < now() - interval '7 days'`); err != nil {
+		return false, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	ct, err := tx.Exec(ctx, `
+		INSERT INTO webhook_replay_guard (connection_id, delivery_key)
+		SELECT $1, k FROM unnest($2::text[]) AS k
+		ON CONFLICT DO NOTHING
+	`, connectionID, keys)
+	if err != nil || ct.RowsAffected() != int64(len(keys)) {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
 func (s *Service) ListDeliveries(ctx context.Context, projectID string, limit int) ([]Delivery, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50

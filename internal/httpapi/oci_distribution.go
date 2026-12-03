@@ -153,10 +153,11 @@ func (s *Server) ociRepo(w http.ResponseWriter, r *http.Request, name string, pe
 }
 
 func (s *Server) ociBlobStat(w http.ResponseWriter, r *http.Request, name, digest string) {
-	if _, _, ok := s.ociRepo(w, r, name, rbac.PermProjectRead); !ok {
+	_, repoID, ok := s.ociRepo(w, r, name, rbac.PermProjectRead)
+	if !ok {
 		return
 	}
-	info, err := s.oci.StatBlob(r.Context(), digest)
+	info, err := s.oci.StatBlob(r.Context(), repoID, digest)
 	if err != nil {
 		writeOCIError(w, http.StatusNotFound, "BLOB_UNKNOWN", "blob unknown")
 		return
@@ -167,10 +168,11 @@ func (s *Server) ociBlobStat(w http.ResponseWriter, r *http.Request, name, diges
 }
 
 func (s *Server) ociBlobGet(w http.ResponseWriter, r *http.Request, name, digest string) {
-	if _, _, ok := s.ociRepo(w, r, name, rbac.PermProjectRead); !ok {
+	_, repoID, ok := s.ociRepo(w, r, name, rbac.PermProjectRead)
+	if !ok {
 		return
 	}
-	rc, info, err := s.oci.GetBlob(r.Context(), digest)
+	rc, info, err := s.oci.GetBlob(r.Context(), repoID, digest)
 	if err != nil {
 		writeOCIError(w, http.StatusNotFound, "BLOB_UNKNOWN", "blob unknown")
 		return
@@ -184,7 +186,7 @@ func (s *Server) ociBlobGet(w http.ResponseWriter, r *http.Request, name, digest
 }
 
 func (s *Server) ociBlobUploadStart(w http.ResponseWriter, r *http.Request, name string) {
-	projectID, _, ok := s.ociRepo(w, r, name, rbac.PermProjectUpdate)
+	_, repoID, ok := s.ociRepo(w, r, name, rbac.PermProjectUpdate)
 	if !ok {
 		return
 	}
@@ -193,7 +195,7 @@ func (s *Server) ociBlobUploadStart(w http.ResponseWriter, r *http.Request, name
 		if size == 0 {
 			size = -1
 		}
-		d, _, err := s.oci.PutBlobMonolithic(r.Context(), r.Body, size)
+		d, _, err := s.oci.PutBlobMonolithic(r.Context(), repoID, r.Body, size)
 		if err != nil {
 			mapOCIError(w, err)
 			return
@@ -204,7 +206,7 @@ func (s *Server) ociBlobUploadStart(w http.ResponseWriter, r *http.Request, name
 		w.WriteHeader(http.StatusCreated)
 		return
 	}
-	uploadID, err := s.oci.StartUpload(projectID, name)
+	uploadID, err := s.oci.StartUpload(repoID)
 	if err != nil {
 		writeOCIError(w, http.StatusInternalServerError, "UNSUPPORTED", "internal error")
 		return
@@ -217,10 +219,11 @@ func (s *Server) ociBlobUploadStart(w http.ResponseWriter, r *http.Request, name
 }
 
 func (s *Server) ociBlobUploadPatch(w http.ResponseWriter, r *http.Request, name, uploadID string) {
-	if _, _, ok := s.ociRepo(w, r, name, rbac.PermProjectUpdate); !ok {
+	_, repoID, ok := s.ociRepo(w, r, name, rbac.PermProjectUpdate)
+	if !ok {
 		return
 	}
-	offset, err := s.oci.AppendUpload(uploadID, r.Body)
+	offset, err := s.oci.AppendUpload(repoID, uploadID, r.Body)
 	if err != nil {
 		if errors.Is(err, identity.ErrNotFound) {
 			writeOCIError(w, http.StatusNotFound, "BLOB_UPLOAD_UNKNOWN", "upload unknown")
@@ -241,10 +244,11 @@ func (s *Server) ociBlobUploadPatch(w http.ResponseWriter, r *http.Request, name
 }
 
 func (s *Server) ociBlobUploadComplete(w http.ResponseWriter, r *http.Request, name, uploadID string) {
-	if _, _, ok := s.ociRepo(w, r, name, rbac.PermProjectUpdate); !ok {
+	_, repoID, ok := s.ociRepo(w, r, name, rbac.PermProjectUpdate)
+	if !ok {
 		return
 	}
-	digest, _, err := s.oci.CompleteUpload(r.Context(), uploadID, r.Body, r.URL.Query().Get("digest"))
+	digest, _, err := s.oci.CompleteUpload(r.Context(), repoID, uploadID, r.Body, r.URL.Query().Get("digest"))
 	if err != nil {
 		mapOCIError(w, err)
 		return

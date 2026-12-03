@@ -10,11 +10,15 @@ import (
 	"testing"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/scm"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/settings"
 )
 
 func TestManualRunPostsCommitStatus(t *testing.T) {
 	ctx := context.Background()
 	s, id := newDBTestServer(t)
+	if err := s.settings.Set(ctx, settings.KeyEgressAllow, "127.0.0.1", false, ""); err != nil {
+		t.Fatal(err)
+	}
 
 	var mu sync.Mutex
 	var states []string

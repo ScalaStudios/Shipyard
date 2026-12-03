@@ -89,6 +89,7 @@ func (s *Server) handleCreateForgeCredential(w http.ResponseWriter, r *http.Requ
 		mapIdentityError(w, err)
 		return
 	}
+	s.recordAudit(r, "forge_credential.created", "forge_credential", cred.ID, org.ID, map[string]any{"name": cred.Name, "provider": cred.Provider, "base_url": cred.BaseURL})
 	writeJSON(w, http.StatusCreated, map[string]any{"credential": cred})
 }
 
@@ -97,15 +98,21 @@ func (s *Server) handleDeleteForgeCredential(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	if err := s.scm.DeleteCredential(r.Context(), org.ID, r.PathValue("credentialID")); err != nil {
+	installationID, err := s.scm.DeleteCredential(r.Context(), org.ID, r.PathValue("credentialID"))
+	if err != nil {
 		mapIdentityError(w, err)
 		return
+	}
+	if installationID != "" {
+		s.recordAudit(r, "github_app.unlinked", "forge_credential", r.PathValue("credentialID"), org.ID, map[string]any{"installation_id": installationID})
+	} else {
+		s.recordAudit(r, "forge_credential.deleted", "forge_credential", r.PathValue("credentialID"), org.ID, nil)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted"})
 }
 
 func (s *Server) handleListRemoteOrgs(w http.ResponseWriter, r *http.Request) {
-	org, ok := s.orgAccess(w, r, rbac.PermOrgRead)
+	org, ok := s.orgAccess(w, r, rbac.PermOrgUpdate)
 	if !ok {
 		return
 	}
@@ -126,7 +133,7 @@ func (s *Server) handleListRemoteOrgs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListRemoteRepos(w http.ResponseWriter, r *http.Request) {
-	org, ok := s.orgAccess(w, r, rbac.PermOrgRead)
+	org, ok := s.orgAccess(w, r, rbac.PermOrgUpdate)
 	if !ok {
 		return
 	}

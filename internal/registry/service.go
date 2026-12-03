@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"strings"
 	"time"
 
@@ -37,6 +38,13 @@ type Manifest struct {
 	MediaType string    `json:"media_type"`
 	SizeBytes int64     `json:"size_bytes"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+var manifestMediaTypes = map[string]bool{
+	"application/vnd.oci.image.manifest.v1+json":                true,
+	"application/vnd.oci.image.index.v1+json":                   true,
+	"application/vnd.docker.distribution.manifest.v2+json":      true,
+	"application/vnd.docker.distribution.manifest.list.v2+json": true,
 }
 
 type Service struct {
@@ -115,6 +123,12 @@ func (s *Service) PutBlob(ctx context.Context, r io.Reader, size int64) (string,
 func (s *Service) PutManifest(ctx context.Context, repoID, mediaType, tag string, raw []byte) (Manifest, error) {
 	if mediaType == "" {
 		mediaType = "application/vnd.oci.image.manifest.v1+json"
+	}
+	if mt, _, err := mime.ParseMediaType(mediaType); err == nil {
+		mediaType = mt
+	}
+	if !manifestMediaTypes[mediaType] {
+		return Manifest{}, fmt.Errorf("%w: unsupported manifest media type", identity.ErrInvalidInput)
 	}
 	sum := sha256.Sum256(raw)
 	digest := "sha256:" + hex.EncodeToString(sum[:])

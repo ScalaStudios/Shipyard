@@ -1,30 +1,6 @@
 package main
 
-import (
-	"encoding/base64"
-	"net/url"
-	"strings"
-	"testing"
-)
-
-func TestMaskVariantsCoverEncodedForms(t *testing.T) {
-	pat := "ghp_abcDEF123456/+xyz=="
-	masks := maskVariants([]string{pat})
-	leaks := []string{
-		"plain " + pat,
-		"header: " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+pat)),
-		"basic " + base64.StdEncoding.EncodeToString([]byte("u:"+pat)),
-		"pad " + base64.StdEncoding.EncodeToString([]byte("ab:"+pat+"tail")),
-		"urlsafe " + base64.URLEncoding.EncodeToString([]byte("x:"+pat)),
-		"query ?token=" + url.QueryEscape(pat),
-	}
-	for _, line := range leaks {
-		masked := maskSecrets(line, masks)
-		if !strings.Contains(masked, "***") || strings.Contains(masked, pat) {
-			t.Errorf("not masked: %q -> %q", line, masked)
-		}
-	}
-}
+import "testing"
 
 func TestFetchDepth(t *testing.T) {
 	cases := map[string]struct {

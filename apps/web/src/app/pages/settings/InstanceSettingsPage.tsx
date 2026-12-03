@@ -12,6 +12,8 @@ type Field = {
   hint: string;
   secret?: boolean;
   boolean?: boolean;
+  multiline?: boolean;
+  unset?: string;
   placeholder?: string;
 };
 
@@ -40,6 +42,14 @@ const FIELDS: Field[] = [
     hint: "Fallback secret used to verify incoming forge webhooks when a connection has none of its own.",
     secret: true,
     placeholder: "A long random string",
+  },
+  {
+    key: "egress.private_allowlist",
+    label: "Private network allowlist",
+    hint: "Private or internal destinations that forge connections, the GitHub App and sign-in providers may reach. One CIDR, IP address or hostname per line. Plain http is accepted only for hosts listed here.",
+    multiline: true,
+    unset: "Public destinations only",
+    placeholder: "10.20.0.0/16\ngitea.internal",
   },
 ];
 
@@ -133,10 +143,20 @@ export function InstanceSettingsPage() {
                 label={field.label}
                 hint={field.hint}
                 htmlFor={`setting-${field.key}`}
-                source={stored[field.key]?.has_value ? undefined : "Using the environment value"}
+                source={stored[field.key]?.has_value ? undefined : (field.unset ?? "Using the environment value")}
               >
                 {field.boolean ? (
                   <Select id={`setting-${field.key}`} label={field.label} className={form.narrow} value={values[field.key] || envDefaults[field.key] || "false"} onChange={(v) => setValues({ ...values, [field.key]: v })} options={[{ value: "true", label: "Enabled" }, { value: "false", label: "Disabled" }]} />
+                ) : field.multiline ? (
+                  <textarea
+                    id={`setting-${field.key}`}
+                    className={table.textarea}
+                    placeholder={field.placeholder}
+                    value={values[field.key] ?? ""}
+                    onChange={(e) => setValues({ ...values, [field.key]: e.target.value })}
+                    rows={4}
+                    spellCheck={false}
+                  />
                 ) : (
                   <input
                     id={`setting-${field.key}`}

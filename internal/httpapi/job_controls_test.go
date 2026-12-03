@@ -61,11 +61,11 @@ func TestJobFiltersSecretsAndConcurrency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	regToken, _, err := s.runners.CreateRegistrationToken(ctx, org.ID, user.ID, time.Hour)
+	regToken, _, err := s.runners.CreateRegistrationToken(ctx, org.ID, user.ID, time.Hour, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, runnerToken, err := s.runners.Register(ctx, regToken, "r"+id, []string{"linux"}, nil)
+	_, runnerToken, err := s.runners.Register(ctx, regToken, "r"+id, []string{"linux"}, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +127,8 @@ func TestJobFiltersSecretsAndConcurrency(t *testing.T) {
 	older := start("push", "refs/heads/main")
 	newer := start("push", "refs/heads/main")
 	pushBuild := lease()
-	if pushBuild.Secrets["DEPLOY_KEY"] != "ssh-key" || pushBuild.Secrets["OTHER"] != "other" {
-		t.Fatalf("push job without a secrets list should get project secrets: %v", pushBuild.Secrets)
+	if len(pushBuild.Secrets) != 0 {
+		t.Fatalf("push job without a secrets list must get no secrets: %v", pushBuild.Secrets)
 	}
 	finish(pushBuild)
 	finish(lease())

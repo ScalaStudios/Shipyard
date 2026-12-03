@@ -4,19 +4,19 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
-	"cmp"
 	"compress/gzip"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -28,25 +28,28 @@ import (
 	"time"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/buildkit"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/secrets/mask"
+)
+
+var (
+	hardenProcess     = func() error { return nil }
+	setStepCredential = func(*exec.Cmd, uint32, uint32) error {
+		return fmt.Errorf("SHIPYARD_STEP_USER is not supported on %s", runtime.GOOS)
+	}
 )
 
 func main() {
+	if err := hardenProcess(); err != nil {
+		fatal("could not protect the runner process: " + err.Error())
+	}
 	serverURL := envOr("SHIPYARD_URL", "http://127.0.0.1:8080")
-	token := os.Getenv("SHIPYARD_RUNNER_TOKEN")
-	tokenFile := envOr("SHIPYARD_RUNNER_TOKEN_FILE", "")
-	regToken := os.Getenv("SHIPYARD_REGISTRATION_TOKEN")
+	token, regToken, tokenFile := runnerCredentials()
 	name := envOr("SHIPYARD_RUNNER_NAME", hostname())
 	rawLabels := envOr("SHIPYARD_RUNNER_LABELS", runtime.GOOS)
 	if dockerAvailable() {
 		rawLabels += ",docker"
 	}
 	labels := runnerLabels(rawLabels)
-
-	if token == "" && tokenFile != "" {
-		if b, err := os.ReadFile(tokenFile); err == nil {
-			token = strings.TrimSpace(string(b))
-		}
-	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -62,6 +65,7 @@ func main() {
 			"name":         name,
 			"labels":       labels,
 			"capabilities": []string{},
+			"replace":      os.Getenv("SHIPYARD_RUNNER_REPLACE") == "true",
 		})
 		resp, err := client.Post(serverURL+"/api/v1/runner/register", "application/json", bytes.NewReader(body))
 		if err != nil {
@@ -102,6 +106,21 @@ func main() {
 			runJob(ctx, client, serverURL, token, job)
 		}
 	}
+}
+
+func runnerCredentials() (token, regToken, tokenFile string) {
+	token = os.Getenv("SHIPYARD_RUNNER_TOKEN")
+	regToken = os.Getenv("SHIPYARD_REGISTRATION_TOKEN")
+	tokenFile = os.Getenv("SHIPYARD_RUNNER_TOKEN_FILE")
+	for _, k := range []string{"SHIPYARD_RUNNER_TOKEN", "SHIPYARD_REGISTRATION_TOKEN", "SHIPYARD_RUNNER_TOKEN_FILE"} {
+		_ = os.Unsetenv(k)
+	}
+	if token == "" && tokenFile != "" {
+		if b, err := os.ReadFile(tokenFile); err == nil {
+			token = strings.TrimSpace(string(b))
+		}
+	}
+	return token, regToken, tokenFile
 }
 
 type leaseJobResp struct {
@@ -163,6 +182,7 @@ func runJob(ctx context.Context, client *http.Client, serverURL, token string, j
 
 	ws := filepath.Join(workRoot(), job.ID)
 	_ = os.MkdirAll(ws, 0o700)
+	_ = shareWithStepUser(ws)
 
 	var remoteCanceled atomic.Bool
 	stopRenew := make(chan struct{})
@@ -201,8 +221,9 @@ func runJob(ctx context.Context, client *http.Client, serverURL, token string, j
 			secretVals = append(secretVals, job.Repo.Token)
 		}
 		_ = os.WriteFile(askpassPath(job.ID), []byte(askpassScript), 0o700)
+		_ = shareWithStepUser(askpassPath(job.ID))
 	}
-	secretVals = maskVariants(secretVals)
+	secretVals = mask.Variants(secretVals)
 	steps := fetchSteps(client, serverURL, token, job.ID)
 	failed := false
 	stopped := false
@@ -312,6 +333,9 @@ func execStep(ctx context.Context, client *http.Client, serverURL, token string,
 	cmd.Dir = ws
 	cmd.Env = stepEnv(job, ws)
 	cmd.WaitDelay = 5 * time.Second
+	if err := asStepUser(cmd); err != nil {
+		return 1, err
+	}
 	return runCommand(client, serverURL, token, job.ID, st.ID, cmd, secrets)
 }
 
@@ -329,7 +353,7 @@ func stepEnv(job leaseJobResp, ws string) []string {
 		project = job.Run.ProjectSlug
 		org = job.Run.OrgSlug
 	}
-	env := append(os.Environ(),
+	env := append(hostEnv(),
 		"CI=true",
 		"SHIPYARD_RUN_ID="+runID,
 		"SHIPYARD_RUN_NUMBER="+number,
@@ -366,6 +390,61 @@ func stepEnv(job leaseJobResp, ws string) []string {
 	return env
 }
 
+var stepHostEnv = []string{
+	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "LC_ALL", "TZ", "TMPDIR", "TEMP", "TMP",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+	"DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH",
+	"SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
+}
+
+func hostEnv() []string {
+	env := []string{}
+	for _, k := range slices.Concat(stepHostEnv, strings.Split(os.Getenv("SHIPYARD_STEP_ENV"), ",")) {
+		k = strings.TrimSpace(k)
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	if u, err := stepUser(); u != nil && err == nil {
+		env = append(env, "HOME="+u.HomeDir, "USER="+u.Username, "LOGNAME="+u.Username)
+	}
+	return env
+}
+
+func stepUser() (*user.User, error) {
+	name := os.Getenv("SHIPYARD_STEP_USER")
+	if name == "" {
+		return nil, nil
+	}
+	if u, err := user.Lookup(name); err == nil {
+		return u, nil
+	}
+	return user.LookupId(name)
+}
+
+func asStepUser(cmd *exec.Cmd) error {
+	u, err := stepUser()
+	if u == nil || err != nil {
+		return err
+	}
+	uid, _ := strconv.ParseUint(u.Uid, 10, 32)
+	gid, _ := strconv.ParseUint(u.Gid, 10, 32)
+	return setStepCredential(cmd, uint32(uid), uint32(gid))
+}
+
+func shareWithStepUser(path string) error {
+	u, err := stepUser()
+	if u == nil || err != nil {
+		return err
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	gid, _ := strconv.Atoi(u.Gid)
+	if err := os.Chmod(workRoot(), 0o711); err != nil {
+		return err
+	}
+	return os.Lchown(path, uid, gid)
+}
+
 func fetchDepth(with map[string]any) int {
 	switch v := with["fetch-depth"].(type) {
 	case float64:
@@ -376,28 +455,6 @@ func fetchDepth(with map[string]any) int {
 		}
 	}
 	return 1
-}
-
-func maskVariants(secrets []string) []string {
-	out := slices.Clone(secrets)
-	for _, secret := range secrets {
-		for _, encoded := range []string{url.QueryEscape(secret), url.PathEscape(secret)} {
-			if encoded != secret {
-				out = append(out, encoded)
-			}
-		}
-		for offset := range 3 {
-			full := base64.RawStdEncoding.EncodeToString(append(make([]byte, offset), secret...))
-			start := (offset*8 + 5) / 6
-			end := (8*(offset+len(secret)) - 6) / 6
-			if end-start+1 >= 8 {
-				stable := full[start : end+1]
-				out = append(out, stable, strings.NewReplacer("+", "-", "/", "_").Replace(stable))
-			}
-		}
-	}
-	slices.SortFunc(out, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
-	return slices.Compact(out)
 }
 
 const askpassScript = `#!/bin/sh
@@ -414,7 +471,7 @@ func execCheckout(ctx context.Context, client *http.Client, serverURL, token str
 		return 1, nil
 	}
 	helper := askpassPath(job.ID)
-	env := append(os.Environ(),
+	env := append(hostEnv(),
 		"GIT_ASKPASS="+helper,
 		"GIT_TERMINAL_PROMPT=0",
 		"SHIPYARD_GIT_USERNAME="+job.Repo.Username,
@@ -425,6 +482,9 @@ func execCheckout(ctx context.Context, client *http.Client, serverURL, token str
 		cmd.Dir = ws
 		cmd.Env = env
 		cmd.WaitDelay = 5 * time.Second
+		if err := asStepUser(cmd); err != nil {
+			return 1, err
+		}
 		return runCommand(client, serverURL, token, job.ID, st.ID, cmd, secrets)
 	}
 
@@ -528,21 +588,33 @@ func execUploadArtifact(ctx context.Context, client *http.Client, serverURL, tok
 	if name == "" || rel == "" {
 		return fail("with.name and with.path are required")
 	}
-	target := filepath.Join(ws, rel)
-	if inside, err := filepath.Rel(ws, target); err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
+	inside, err := filepath.Rel(ws, filepath.Join(ws, rel))
+	if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
 		return fail("path must stay inside the workspace")
 	}
-	info, err := os.Stat(target)
+	root, err := os.OpenRoot(ws)
+	if err != nil {
+		return fail(err.Error())
+	}
+	defer root.Close()
+	info, err := root.Stat(inside)
 	if err != nil {
 		return fail(err.Error())
 	}
 	body, contentType := io.Reader(nil), "application/octet-stream"
 	if info.IsDir() {
+		dir, err := root.OpenRoot(inside)
+		if err != nil {
+			return fail(err.Error())
+		}
 		pr, pw := io.Pipe()
-		go func() { pw.CloseWithError(tarGz(pw, target)) }()
+		go func() {
+			pw.CloseWithError(tarGz(pw, dir.FS()))
+			dir.Close()
+		}()
 		body, contentType, name = pr, "application/gzip", name+".tar.gz"
 	} else {
-		f, err := os.Open(target)
+		f, err := root.Open(inside)
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -571,10 +643,10 @@ func execUploadArtifact(ctx context.Context, client *http.Client, serverURL, tok
 	return 0, nil
 }
 
-func tarGz(w io.Writer, dir string) error {
+func tarGz(w io.Writer, dir fs.FS) error {
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
-	if err := tw.AddFS(os.DirFS(dir)); err != nil {
+	if err := tw.AddFS(dir); err != nil {
 		return err
 	}
 	if err := tw.Close(); err != nil {
@@ -619,7 +691,7 @@ func streamLogs(client *http.Client, serverURL, token, jobID, stepID, stream str
 		chunk, err := br.ReadString('\n')
 		line := strings.TrimSuffix(chunk, "\n")
 		if err == nil || line != "" {
-			line = maskSecrets(line, secrets)
+			line = mask.Line(line, secrets)
 			for len(line) > maxLogChunk {
 				_ = appendLog(client, serverURL, token, jobID, stepID, stream, line[:maxLogChunk], secrets)
 				line = line[maxLogChunk:]
@@ -636,15 +708,8 @@ func appendLog(client *http.Client, serverURL, token, jobID, stepID, stream, lin
 	return postJSON(client, serverURL+"/api/v1/runner/jobs/"+jobID+"/logs", token, map[string]any{
 		"step_id": stepID,
 		"stream":  stream,
-		"line":    maskSecrets(line, secrets),
+		"line":    mask.Line(line, secrets),
 	})
-}
-
-func maskSecrets(line string, secrets []string) string {
-	for _, value := range secrets {
-		line = strings.ReplaceAll(line, value, "***")
-	}
-	return line
 }
 
 func postJSON(client *http.Client, url, token string, payload any) error {

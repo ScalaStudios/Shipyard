@@ -194,13 +194,6 @@ func (j JobSpec) RunsFor(event, gitRef string) bool {
 	return slices.ContainsFunc(j.Branches, func(p string) bool { return matchBranch(p, branch) })
 }
 
-func (j JobSpec) AllowsSecret(event, envName string) bool {
-	if j.Secrets == nil {
-		return NormalizeEvent(event) != "pull_request"
-	}
-	return slices.ContainsFunc(*j.Secrets, func(name string) bool { return strings.EqualFold(name, envName) })
-}
-
 func NormalizeEvent(event string) string {
 	switch event {
 	case "pull_request_sync", "merge_request", "PullRequestHook":

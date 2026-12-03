@@ -32,6 +32,8 @@ services:
       SHIPYARD_PUBLIC_URL: https://${SHIPYARD_DOMAIN:?set SHIPYARD_DOMAIN in .env}
       SHIPYARD_API_URL: https://${SHIPYARD_DOMAIN}
       SHIPYARD_SECRETS_KEY: ${SHIPYARD_SECRETS_KEY:?generate with head -c 32 /dev/urandom | base64}
+      SHIPYARD_TRUSTED_PROXIES: ${SHIPYARD_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      SHIPYARD_CLIENT_IP_HEADER: ${SHIPYARD_CLIENT_IP_HEADER:-X-Forwarded-For}
     volumes:
       - shipyard_blobs:/data/blobs
     depends_on:

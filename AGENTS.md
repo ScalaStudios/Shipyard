@@ -36,6 +36,18 @@ It is not a Jenkins skin, Artifactory clone, or loosely coupled service collecti
 - Work on this repository runs only on Claude Opus at High or Extra High (xhigh) reasoning effort.
 - Do not delegate any task to Fable, Sonnet, Haiku or any other model, including subagents, delegates and workflows.
 - A delegate or subagent is allowed only when it runs Claude Opus at High or xhigh effort.
+- Use xhigh for product design, UI/UX architecture, complex engineering, security architecture, design system decisions and final reviews.
+- Use High for implementation, frontend development, testing, documentation and routine engineering.
+- Opus is both the principal product designer and the principal engineer for Shipyard.
+- Limitation: the harness cannot verify which model or effort a session itself was started with. A subagent's model is pinned per spawn (`model: opus`), and its effort can only be set when these instructions require it. Pass `effort: "xhigh"` or `effort: "high"` explicitly on every spawn, and never spawn without `model: opus`.
+
+## Security
+
+- `SECURITY.md` binds every change. Every endpoint states and enforces authentication, permission scope, organization and project boundary, resource ownership, audit and secret handling, with regression tests.
+- Authorize the canonical resolved resource, never the identifier the client sent.
+- New functionality must not bypass the central authorization helpers, the egress policy client or the client IP resolver.
+- Substantial changes get a security review at xhigh before merge, and the threat model in `security/threat-model.md` is updated when a trust boundary moves.
+- Security fixes ship separately from feature work, each with a test that fails without the fix.
 
 ## Commits
 

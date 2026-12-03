@@ -11,20 +11,26 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 )
 
-var client = &http.Client{Timeout: 20 * time.Second}
+var client = egress.Forge.Client(20 * time.Second)
 
 type Config struct {
 	AppID         string
 	Slug          string
 	PrivateKeyPEM string
 	APIBaseURL    string
+	ClientID      string
+	ClientSecret  string
 }
 
 type Installation struct {
@@ -41,8 +47,20 @@ func (c Config) apiBase() string {
 	return base
 }
 
+func (c Config) webBase() string {
+	base := c.apiBase()
+	if base == "https://api.github.com" {
+		return "https://github.com"
+	}
+	return strings.TrimSuffix(base, "/api/v3")
+}
+
 func (c Config) Ready() bool {
 	return strings.TrimSpace(c.AppID) != "" && strings.TrimSpace(c.PrivateKeyPEM) != ""
+}
+
+func (c Config) OAuthReady() bool {
+	return c.Ready() && strings.TrimSpace(c.ClientID) != "" && strings.TrimSpace(c.ClientSecret) != ""
 }
 
 func parsePrivateKey(pemData string) (*rsa.PrivateKey, error) {
@@ -119,14 +137,9 @@ func mintInstallationToken(ctx context.Context, cfg Config, installationID strin
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := client.Do(req)
+	respBody, err := egress.Do(client, req, "github app token")
 	if err != nil {
 		return "", time.Time{}, err
-	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 300 {
-		return "", time.Time{}, fmt.Errorf("github app token %s: %s", resp.Status, strings.TrimSpace(string(respBody)))
 	}
 	var payload struct {
 		Token     string    `json:"token"`
@@ -152,14 +165,9 @@ func ListInstallations(ctx context.Context, cfg Config) ([]Installation, error) 
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := client.Do(req)
+	body, err := egress.Do(client, req, "github app installations")
 	if err != nil {
 		return nil, err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("github app installations %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
 	var raw []struct {
 		ID      int64 `json:"id"`
@@ -183,13 +191,177 @@ func InstallURL(cfg Config, state string) string {
 	if slug == "" {
 		return ""
 	}
-	host := "https://github.com"
-	if base := cfg.apiBase(); base != "https://api.github.com" {
-		host = strings.TrimSuffix(strings.TrimSuffix(base, "/api/v3"), "/")
-	}
-	url := host + "/apps/" + slug + "/installations/new"
+	target := cfg.webBase() + "/apps/" + slug + "/installations/new"
 	if state != "" {
-		url += "?state=" + state
+		target += "?state=" + url.QueryEscape(state)
 	}
-	return url
+	return target
+}
+
+var ErrOAuthNotConfigured = errors.New("github app user authorization is not configured: set the app's client ID and client secret in settings and enable \"Request user authorization (OAuth) during installation\" on the GitHub App")
+
+type Rejection string
+
+func (r Rejection) Error() string { return "github installation claim rejected: " + string(r) }
+
+const (
+	RejectCodeInvalid       Rejection = "authorization_code_invalid"
+	RejectNotAccessible     Rejection = "installation_not_accessible"
+	RejectNotFound          Rejection = "installation_not_found"
+	RejectAccountMismatch   Rejection = "account_mismatch"
+	RejectNotOrgAdmin       Rejection = "not_org_admin"
+	RejectUnsupportedTarget Rejection = "unsupported_account_type"
+)
+
+type Installer struct {
+	UserLogin   string
+	Account     string
+	AccountType string
+}
+
+func VerifyInstaller(ctx context.Context, cfg Config, code string, installationID int64) (Installer, error) {
+	if !cfg.OAuthReady() {
+		return Installer{}, ErrOAuthNotConfigured
+	}
+	token, err := exchangeCode(ctx, cfg, code)
+	if err != nil {
+		return Installer{}, err
+	}
+	userAuth := "Bearer " + token
+	var user struct {
+		ID    int64  `json:"id"`
+		Login string `json:"login"`
+	}
+	if _, err := getJSON(ctx, cfg.apiBase()+"/user", userAuth, &user); err != nil {
+		return Installer{}, err
+	}
+	accessible, err := userCanAccessInstallation(ctx, cfg, userAuth, installationID)
+	if err != nil {
+		return Installer{}, err
+	}
+	if !accessible {
+		return Installer{}, RejectNotAccessible
+	}
+	jwt, err := AppJWT(cfg, time.Now().UTC())
+	if err != nil {
+		return Installer{}, err
+	}
+	var inst struct {
+		Account struct {
+			ID    int64  `json:"id"`
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"account"`
+	}
+	status, err := getJSON(ctx, fmt.Sprintf("%s/app/installations/%d", cfg.apiBase(), installationID), "Bearer "+jwt, &inst)
+	if status == http.StatusNotFound {
+		return Installer{}, RejectNotFound
+	}
+	if err != nil {
+		return Installer{}, err
+	}
+	out := Installer{UserLogin: user.Login, Account: inst.Account.Login, AccountType: inst.Account.Type}
+	switch inst.Account.Type {
+	case "User":
+		if user.ID == 0 || inst.Account.ID != user.ID {
+			return out, RejectAccountMismatch
+		}
+	case "Organization":
+		var membership struct {
+			State string `json:"state"`
+			Role  string `json:"role"`
+		}
+		status, err := getJSON(ctx, cfg.apiBase()+"/user/memberships/orgs/"+url.PathEscape(inst.Account.Login), userAuth, &membership)
+		if status == http.StatusNotFound {
+			return out, RejectNotOrgAdmin
+		}
+		if status == http.StatusForbidden {
+			return out, fmt.Errorf("github refused the organization membership check: grant the GitHub App the \"Members\" organization permission (read-only)")
+		}
+		if err != nil {
+			return out, err
+		}
+		if membership.State != "active" || membership.Role != "admin" {
+			return out, RejectNotOrgAdmin
+		}
+	default:
+		return out, RejectUnsupportedTarget
+	}
+	return out, nil
+}
+
+func exchangeCode(ctx context.Context, cfg Config, code string) (string, error) {
+	form := url.Values{
+		"client_id":     {strings.TrimSpace(cfg.ClientID)},
+		"client_secret": {strings.TrimSpace(cfg.ClientSecret)},
+		"code":          {code},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.webBase()+"/login/oauth/access_token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	var payload struct {
+		AccessToken string `json:"access_token"`
+		Error       string `json:"error"`
+	}
+	if _, err := do(req, &payload); err != nil {
+		return "", err
+	}
+	switch {
+	case payload.Error == "incorrect_client_credentials":
+		return "", fmt.Errorf("github rejected the app's client ID or client secret")
+	case payload.Error != "" || payload.AccessToken == "":
+		return "", RejectCodeInvalid
+	}
+	return payload.AccessToken, nil
+}
+
+func userCanAccessInstallation(ctx context.Context, cfg Config, userAuth string, installationID int64) (bool, error) {
+	for page := 1; page <= 100; page++ {
+		var res struct {
+			Installations []struct {
+				ID int64 `json:"id"`
+			} `json:"installations"`
+		}
+		if _, err := getJSON(ctx, fmt.Sprintf("%s/user/installations?per_page=100&page=%d", cfg.apiBase(), page), userAuth, &res); err != nil {
+			return false, err
+		}
+		for _, inst := range res.Installations {
+			if inst.ID == installationID {
+				return true, nil
+			}
+		}
+		if len(res.Installations) < 100 {
+			return false, nil
+		}
+	}
+	return false, nil
+}
+
+func getJSON(ctx context.Context, endpoint, authorization string, out any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", authorization)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	return do(req, out)
+}
+
+func do(req *http.Request, out any) (int, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return resp.StatusCode, err
+	}
+	if resp.StatusCode >= 300 {
+		return resp.StatusCode, fmt.Errorf("github %s %s: %s", req.Method, req.URL.Path, resp.Status)
+	}
+	return resp.StatusCode, json.Unmarshal(body, out)
 }

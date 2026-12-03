@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 )
 
 func TestPostCommitStatusGitHub(t *testing.T) {
 	t.Parallel()
+	egress.SetAllowlistSource(func(context.Context) string { return "127.0.0.1" })
 	var gotPath string
 	var gotBody map[string]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

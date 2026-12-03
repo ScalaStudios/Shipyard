@@ -87,6 +87,58 @@ sudo nginx -t && sudo systemctl reload nginx
 
 Use Certbot or your own certificates. Prefer Caddy when you can.
 
+## Client IP and trusted proxies
+
+The token-failure rate limiter, the audit log, session IPs and token "last used" IPs all use the client address. Shipyard reads it from a forwarding header only when the TCP peer is listed in `SHIPYARD_TRUSTED_PROXIES`; any other peer is recorded by its own address, whatever headers it sends.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SHIPYARD_TRUSTED_PROXIES` | empty, trust nobody | Comma-separated IPs or CIDRs of proxies allowed to report the client address. An invalid entry stops startup. |
+| `SHIPYARD_CLIENT_IP_HEADER` | `X-Forwarded-For` | The one header read from a trusted peer. `X-Forwarded-For` and `Forwarded` (RFC 7239 `for=`, quoted IPv6 and ports accepted) are read right to left, skipping trusted hops, and the first untrusted address wins. Any other header (`X-Real-IP`, `CF-Connecting-IP`) must hold one address. |
+
+- Only the configured header is read. Caddy passes client-sent `X-Real-IP`, `Forwarded` and `CF-Connecting-IP` through unchanged, so pick the header your proxy sets or overwrites, never one it forwards from the client.
+- A malformed, empty or `unknown` value falls back to the peer address.
+- `X-Forwarded-Proto` and `X-Forwarded-Host` are honored only from a trusted peer; from any other peer they are dropped.
+- Behind a proxy with nothing configured, every request is attributed to the proxy: audit rows show the proxy address, and all clients share one rate-limit bucket, so 20 bad tokens a minute from anyone returns 429 to every token user. Deployments upgrading from a version that read `X-Forwarded-For` blindly must set `SHIPYARD_TRUSTED_PROXIES`.
+- Never trust a range that untrusted workloads can connect from (runners, CI job containers, other tenants' pods): they could then claim any address.
+
+### Caddy
+
+Caddy (checked with 2.11.9) replaces `X-Forwarded-For` with the peer address unless that peer is in Caddy's own `trusted_proxies`, in which case it appends the peer.
+
+- Caddy is the edge (`deploy/compose/compose.prod.yml`): no Caddy change. Trust Caddy's address. The compose file defaults to `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`, which is safe only because `shipyard-server` publishes no port and nothing else joins its network. Narrow it to the network subnet with `docker network inspect <project>_default -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}'` if you add services.
+- Caddy behind Cloudflare or another proxy: let Caddy validate the outer hop and hand Shipyard one address, then trust only Caddy:
+
+```caddyfile
+{
+	servers {
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+shipyard.example.com {
+	reverse_proxy shipyard-server:8080 {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+```
+
+List every range from https://www.cloudflare.com/ips/ (or your load balancer) in `trusted_proxies`. `{client_ip}` is the peer address unless the peer is trusted, so a client cannot inject it.
+
+### nginx
+
+Every `location` that proxies to Shipyard needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` (the example config sets it everywhere; without it nginx forwards the client's own header). nginx on the same host: `SHIPYARD_TRUSTED_PROXIES=127.0.0.1,::1`. If nginx itself sits behind a load balancer, add the balancer's ranges too so its hop is skipped.
+
+### Cloudflare
+
+- Cloudflare connects straight to Shipyard: `SHIPYARD_CLIENT_IP_HEADER=CF-Connecting-IP` and `SHIPYARD_TRUSTED_PROXIES` set to all Cloudflare ranges from https://www.cloudflare.com/ips/ (IPv4 and IPv6). The header is honored only when the immediate peer is in that list. Refresh the list when Cloudflare changes it.
+- Cloudflare in front of Caddy or nginx: either use the Caddy snippet above (Shipyard trusts only the local proxy), or keep `X-Forwarded-For`, make the proxy trust Cloudflare, and list both the proxy and the Cloudflare ranges in `SHIPYARD_TRUSTED_PROXIES`. Using `CF-Connecting-IP` through a local proxy is safe only when the origin accepts 80/443 from Cloudflare alone, because the proxy forwards a client-sent `CF-Connecting-IP` as-is.
+
+### Kubernetes ingress
+
+Shipyard's peer is the ingress controller or proxy pod, so trust the pod CIDR (or a narrower range those pods use) and make the controller set or append `X-Forwarded-For`. For the controller to see real clients behind a `LoadBalancer` Service, use `externalTrafficPolicy: Local` or the provider's PROXY protocol. Without NetworkPolicy, every pod in the trusted CIDR can claim any client address; restrict ingress to `shipyard-server` to the proxy pods where the CNI enforces policies.
+
 ## First-time operator setup
 
 1. Open the UI → **Create first account** (allowed when no users exist, or `SHIPYARD_ALLOW_REGISTER=true`)
@@ -108,6 +160,9 @@ Use Certbot or your own certificates. Prefer Caddy when you can.
 | `SHIPYARD_WEBHOOK_SECRET` | Global webhook HMAC / shared secret fallback |
 | `SHIPYARD_SECRETS_KEY` | Base64 32-byte key for encrypted secrets |
 | `SHIPYARD_ALLOW_REGISTER` | Open registration (otherwise first-user only) |
+| `SHIPYARD_TRUSTED_PROXIES` | Proxies allowed to report the client IP; see [Client IP and trusted proxies](#client-ip-and-trusted-proxies) |
+| `SHIPYARD_CLIENT_IP_HEADER` | Header those proxies set (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `CF-Connecting-IP`) |
+| `SHIPYARD_DEV_CORS` | Allow credentialed CORS from `http://localhost:5173` and `http://127.0.0.1:5173`. Off by default; local development only |
 | `SHIPYARD_OIDC_*` | Login presets (GitHub, GitLab, Forgejo, Gitea, Entra, Discord, Halo, generic) |
 
 See `.env.example` for the full list.

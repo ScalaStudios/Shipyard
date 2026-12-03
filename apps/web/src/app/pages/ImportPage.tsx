@@ -33,7 +33,6 @@ export function ImportPage() {
   const [providers, setProviders] = useState<SCMProvider[]>([]);
   const [oauthProviders, setOauthProviders] = useState<ForgeOAuthProvider[]>([]);
   const [githubApp, setGithubApp] = useState<GitHubAppStatus | null>(null);
-  const [pendingInstall, setPendingInstall] = useState("");
   const [credentials, setCredentials] = useState<ForgeCredential[]>([]);
   const [credentialID, setCredentialID] = useState("");
   const [provider, setProvider] = useState("forgejo");
@@ -93,9 +92,7 @@ export function ImportPage() {
     const params = new URLSearchParams(window.location.search);
     const connected = params.get("credential_id");
     const failed = params.get("error");
-    const pending = params.get("github_installation");
-    if (pending) setPendingInstall(pending);
-    if (!connected && !failed && !pending) return;
+    if (!connected && !failed) return;
     window.history.replaceState({}, "", window.location.pathname);
     if (failed) {
       setError(failed);
@@ -301,35 +298,6 @@ export function ImportPage() {
                 </div>
               ) : null}
 
-              {pendingInstall && org ? (
-                <div className={styles.connectRow}>
-                  <span className={table.muted}>
-                    GitHub installation {pendingInstall} is ready to link to {org.slug}
-                  </span>
-                  <div className={styles.connectButtons}>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      loading={busy}
-                      onClick={() => {
-                        setBusy(true);
-                        void api
-                          .linkGitHubAppInstall(org.id, pendingInstall)
-                          .then(async (res) => {
-                            setPendingInstall("");
-                            setCredentialID(res.credential.id);
-                            await loadCredentials();
-                          })
-                          .catch((err) => setError(err instanceof Error ? err.message : "failed to link installation"))
-                          .finally(() => setBusy(false));
-                      }}
-                    >
-                      Link installation
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-
               {githubApp?.configured && githubApp.slug && org ? (
                 <div className={styles.connectRow}>
                   <span className={table.muted}>Install the GitHub App for org-wide access</span>
@@ -357,7 +325,12 @@ export function ImportPage() {
                         type="button"
                         variant="secondary"
                         onClick={() => {
-                          window.location.href = api.forgeOAuthStartURL(org.id, p.name);
+                          void api
+                            .startForgeOAuth(org.id, p.name)
+                            .then((res) => {
+                              window.location.href = res.authorize_url;
+                            })
+                            .catch((err) => setError(err instanceof Error ? err.message : "failed to start forge sign-in"));
                         }}
                       >
                         Connect {p.name}

@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"reflect"
 	"strings"
 	"time"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/access"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/audit"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/auth"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
@@ -26,9 +26,10 @@ const sessionCookie = "shipyard_session"
 type ctxKey int
 
 const (
-	userKey   ctxKey = 1
-	runnerKey ctxKey = 2
-	scopesKey ctxKey = 3
+	userKey     ctxKey = 1
+	runnerKey   ctxKey = 2
+	scopesKey   ctxKey = 3
+	clientIPKey ctxKey = 5
 )
 
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
@@ -95,6 +96,15 @@ func (s *Server) requireRunner(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (s *Server) recordAudit(r *http.Request, action, resourceType, resourceID, orgID string, meta map[string]any) {
+	user := currentUser(r)
+	ev := audit.Event{ActorUserID: &user.ID, Action: action, ResourceType: resourceType, ResourceID: resourceID, IP: clientIP(r), UserAgent: r.UserAgent(), Metadata: meta}
+	if orgID != "" {
+		ev.OrganizationID = &orgID
+	}
+	_ = s.audit.Record(r.Context(), ev)
+}
+
 func currentUser(r *http.Request) identity.User {
 	u, _ := r.Context().Value(userKey).(identity.User)
 	return u
@@ -134,10 +144,11 @@ func (s *Server) authenticate(r *http.Request) (identity.User, *identity.APIToke
 			}
 			return user, &tok, nil
 		}
-		if hasBasic && login != "" && pass != "" {
+		if hasBasic && login != "" && pass != "" && !s.loginFailures.blocked(loginKey(login)) {
 			if u, err := s.identity.Authenticate(r.Context(), login, pass); err == nil {
 				return u, nil, nil
 			}
+			s.loginFailures.fail(loginKey(login))
 		}
 		s.tokenFailures.fail(ip)
 		if hasBasic || bearerToken(r) != "" {
@@ -152,6 +163,10 @@ func (s *Server) authenticate(r *http.Request) (identity.User, *identity.APIToke
 	}
 	u, err := s.identity.UserFromSession(r.Context(), c.Value)
 	return u, nil, err
+}
+
+func loginKey(login string) string {
+	return strings.ToLower(strings.TrimSpace(login))
 }
 
 func bearerToken(r *http.Request) string {
@@ -203,7 +218,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token 
 func (s *Server) withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin == "http://127.0.0.1:5173" || origin == "http://localhost:5173" {
+		if s.opts.DevCORS && (origin == "http://127.0.0.1:5173" || origin == "http://localhost:5173") {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
@@ -213,6 +228,14 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -281,16 +304,4 @@ func mapIdentityError(w http.ResponseWriter, err error) {
 		}
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}
-}
-
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		return strings.TrimSpace(parts[0])
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }

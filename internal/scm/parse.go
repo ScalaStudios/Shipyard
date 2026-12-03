@@ -20,6 +20,7 @@ type ParsedEvent struct {
 	GitSHA       string
 	PRNumber     int
 	PRBaseSHA    string
+	Fork         bool
 	RepoOwner    string
 	RepoName     string
 	Title        string
@@ -29,7 +30,7 @@ type ParsedEvent struct {
 
 func VerifyRequest(provider, secret string, headers http.Header, body []byte) bool {
 	if secret == "" {
-		return true
+		return false
 	}
 	family := Family(provider)
 	switch family {
@@ -167,6 +168,9 @@ func parseGitHubFamily(out ParsedEvent, raw map[string]any, eventType string) Pa
 		}
 		out.Title = stringField(pr, "title")
 		out.PRBaseSHA = stringField(pr, "base", "sha")
+		headRepo, _ := mapField(pr, "head")["repo"].(map[string]any)
+		baseRepo, _ := mapField(pr, "base")["repo"].(map[string]any)
+		out.Fork = !sameRepo(headRepo, baseRepo)
 		action := out.Action
 		changes, _ := raw["changes"].(map[string]any)
 		_, titleChanged := changes["title"]
@@ -216,6 +220,8 @@ func parseGitLab(out ParsedEvent, raw map[string]any) ParsedEvent {
 			out.GitSHA = stringField(last, "id")
 		}
 		out.Title = stringField(attrs, "title")
+		source := intField(attrs, "source_project_id")
+		out.Fork = source == 0 || source != intField(attrs, "target_project_id")
 		out.ShouldBuild = out.Action == "open" || out.Action == "update" || out.Action == "reopen"
 		if !out.ShouldBuild {
 			out.IgnoreReason = "merge_request action " + out.Action
@@ -224,6 +230,19 @@ func parseGitLab(out ParsedEvent, raw map[string]any) ParsedEvent {
 		out.IgnoreReason = "unsupported gitlab event " + kind
 	}
 	return out
+}
+
+func mapField(m map[string]any, key string) map[string]any {
+	v, _ := m[key].(map[string]any)
+	return v
+}
+
+func sameRepo(head, base map[string]any) bool {
+	if id := intField(head, "id"); id != 0 {
+		return id == intField(base, "id")
+	}
+	name := stringField(head, "full_name")
+	return name != "" && strings.EqualFold(name, stringField(base, "full_name"))
 }
 
 func stringField(m map[string]any, keys ...string) string {

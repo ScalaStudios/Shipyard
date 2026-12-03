@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/egress"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/secrets"
 )
@@ -76,6 +77,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Connection, error
 	}
 	if base == "" {
 		return Connection{}, fmt.Errorf("%w: base_url required", identity.ErrInvalidInput)
+	}
+	if err := egress.Forge.CheckURL(ctx, base); err != nil {
+		return Connection{}, fmt.Errorf("%w: base_url %w", identity.ErrInvalidInput, err)
 	}
 	bot := strings.TrimSpace(in.BotUsername)
 	if bot == "" {
@@ -191,36 +195,57 @@ func (s *Service) GetByID(ctx context.Context, id string) (Connection, error) {
 	return c, s.openConnection(&c)
 }
 
-func (s *Service) FindForWebhook(ctx context.Context, provider, projectID, connectionID, repoOwner, repoName string) (Connection, error) {
-	if connectionID != "" {
-		return s.GetByID(ctx, connectionID)
+func (s *Service) FindForWebhook(ctx context.Context, provider, connectionID, repoOwner, repoName string) ([]Connection, error) {
+	if connectionID != "" && !identity.IsUUID(connectionID) {
+		return nil, nil
 	}
-	provider = NormalizeProvider(provider)
+	if connectionID == "" && (repoOwner == "" || repoName == "") {
+		return nil, nil
+	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id FROM scm_connections
-		WHERE enabled AND provider = $1 AND ($2 = '' OR project_id::text = $2)
-		  AND ($3 = '' OR (lower(repo_owner) = lower($3) AND lower(repo_name) = lower($4)))
-		ORDER BY created_at ASC LIMIT 2
-	`, provider, projectID, repoOwner, repoName)
+		SELECT id, organization_id, project_id, provider, installation_id, webhook_secret
+		FROM scm_connections
+		WHERE id = $1
+		   OR ($1 IS NULL AND enabled AND provider = $2 AND lower(repo_owner) = lower($3) AND lower(repo_name) = lower($4))
+		ORDER BY created_at ASC LIMIT 25
+	`, nullIfEmpty(connectionID), NormalizeProvider(provider), repoOwner, repoName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Connection
+	for rows.Next() {
+		var c Connection
+		if err := rows.Scan(&c.ID, &c.OrganizationID, &c.ProjectID, &c.Provider, &c.InstallationID, &c.WebhookSecret); err != nil {
+			return nil, err
+		}
+		c.WebhookSecret, _ = s.secrets.OpenString(c.WebhookSecret)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) RotateWebhookSecret(ctx context.Context, projectID, id string) (Connection, error) {
+	if !identity.IsUUID(id) {
+		return Connection{}, identity.ErrNotFound
+	}
+	secret, err := randomSecret(24)
 	if err != nil {
 		return Connection{}, err
 	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return Connection{}, err
-		}
-		ids = append(ids, id)
+	sealed, err := s.secrets.SealString(secret)
+	if err != nil {
+		return Connection{}, err
 	}
-	if len(ids) == 0 {
+	c := Connection{ID: id, ProjectID: projectID, WebhookSecret: secret}
+	err = s.pool.QueryRow(ctx, `
+		UPDATE scm_connections SET webhook_secret = $3, updated_at = now() WHERE project_id = $1 AND id = $2
+		RETURNING provider
+	`, projectID, id, sealed).Scan(&c.Provider)
+	if err == pgx.ErrNoRows {
 		return Connection{}, identity.ErrNotFound
 	}
-	if len(ids) > 1 && projectID == "" {
-		return Connection{}, fmt.Errorf("%w: ambiguous connection; pass connection_id or project_id", identity.ErrInvalidInput)
-	}
-	return s.GetByID(ctx, ids[0])
+	return c, err
 }
 
 func (s *Service) Delete(ctx context.Context, projectID, id string) error {
