@@ -1,18 +1,25 @@
 package main
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
+	"cmp"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,7 +36,11 @@ func main() {
 	tokenFile := envOr("SHIPYARD_RUNNER_TOKEN_FILE", "")
 	regToken := os.Getenv("SHIPYARD_REGISTRATION_TOKEN")
 	name := envOr("SHIPYARD_RUNNER_NAME", hostname())
-	labels := runnerLabels(envOr("SHIPYARD_RUNNER_LABELS", runtime.GOOS))
+	rawLabels := envOr("SHIPYARD_RUNNER_LABELS", runtime.GOOS)
+	if dockerAvailable() {
+		rawLabels += ",docker"
+	}
+	labels := runnerLabels(rawLabels)
 
 	if token == "" && tokenFile != "" {
 		if b, err := os.ReadFile(tokenFile); err == nil {
@@ -83,7 +94,7 @@ func main() {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = postJSON(client, serverURL+"/api/v1/runner/heartbeat", token, map[string]any{})
+			_ = postJSON(client, serverURL+"/api/v1/runner/heartbeat", token, map[string]any{"labels": labels})
 			job, ok := leaseJob(client, serverURL, token)
 			if !ok {
 				continue
@@ -100,18 +111,24 @@ type leaseJobResp struct {
 	LeaseID string            `json:"lease_id"`
 	Secrets map[string]string `json:"secrets"`
 	Env     map[string]string `json:"env"`
+	Timeout int               `json:"timeout_minutes"`
 	Run     *struct {
 		ID          string `json:"id"`
 		Number      int64  `json:"number"`
+		Event       string `json:"event"`
+		PRNumber    int    `json:"pr_number"`
+		PRBaseSHA   string `json:"pr_base_sha"`
+		PRTitle     string `json:"pr_title"`
 		GitRef      string `json:"git_ref"`
 		GitSHA      string `json:"git_sha"`
 		ProjectSlug string `json:"project_slug"`
 		OrgSlug     string `json:"org_slug"`
 	} `json:"run"`
 	Repo *struct {
-		CloneURL string `json:"clone_url"`
-		Username string `json:"username"`
-		Token    string `json:"token"`
+		CloneURL       string `json:"clone_url"`
+		Username       string `json:"username"`
+		Token          string `json:"token"`
+		ShareWithSteps bool   `json:"share_with_steps"`
 	} `json:"repo"`
 }
 
@@ -139,6 +156,10 @@ func leaseJob(client *http.Client, serverURL, token string) (leaseJobResp, bool)
 func runJob(ctx context.Context, client *http.Client, serverURL, token string, job leaseJobResp) {
 	jobCtx, cancelJob := context.WithCancel(ctx)
 	defer cancelJob()
+	if job.Timeout > 0 {
+		jobCtx, cancelJob = context.WithTimeout(jobCtx, time.Duration(job.Timeout)*time.Minute)
+		defer cancelJob()
+	}
 
 	ws := filepath.Join(workRoot(), job.ID)
 	_ = os.MkdirAll(ws, 0o700)
@@ -169,12 +190,19 @@ func runJob(ctx context.Context, client *http.Client, serverURL, token string, j
 	}()
 
 	_ = postJSON(client, serverURL+"/api/v1/runner/jobs/"+job.ID+"/start", token, map[string]any{"lease_id": job.LeaseID})
-	secretVals := make([]string, 0, len(job.Secrets))
+	secretVals := make([]string, 0, len(job.Secrets)+1)
 	for _, v := range job.Secrets {
 		if v != "" {
 			secretVals = append(secretVals, v)
 		}
 	}
+	if job.Repo != nil {
+		if job.Repo.Token != "" {
+			secretVals = append(secretVals, job.Repo.Token)
+		}
+		_ = os.WriteFile(askpassPath(job.ID), []byte(askpassScript), 0o700)
+	}
+	secretVals = maskVariants(secretVals)
 	steps := fetchSteps(client, serverURL, token, job.ID)
 	failed := false
 	stopped := false
@@ -203,6 +231,9 @@ func runJob(ctx context.Context, client *http.Client, serverURL, token string, j
 	switch {
 	case stopped && remoteCanceled.Load():
 		final = "canceled"
+	case stopped && errors.Is(jobCtx.Err(), context.DeadlineExceeded):
+		final = "failed"
+		errMsg = fmt.Sprintf("timed out after %d minutes", job.Timeout)
 	case stopped:
 		final = "failed"
 		errMsg = "runner stopped"
@@ -241,10 +272,11 @@ func renewLease(client *http.Client, serverURL, token string, job leaseJobResp) 
 }
 
 type step struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Uses string `json:"uses"`
-	Run  string `json:"run_script"`
+	ID   string         `json:"id"`
+	Name string         `json:"name"`
+	Uses string         `json:"uses"`
+	Run  string         `json:"run_script"`
+	With map[string]any `json:"with"`
 }
 
 func fetchSteps(client *http.Client, serverURL, token, jobID string) []step {
@@ -269,6 +301,8 @@ func execStep(ctx context.Context, client *http.Client, serverURL, token string,
 			return execCheckout(ctx, client, serverURL, token, job, ws, st, secrets)
 		case strings.HasPrefix(st.Uses, "shipyard/build-image"):
 			return execBuildImage(ctx, client, serverURL, token, job.ID, ws, st, secrets)
+		case strings.HasPrefix(st.Uses, "shipyard/upload-artifact"):
+			return execUploadArtifact(ctx, client, serverURL, token, job.ID, ws, st, secrets)
 		default:
 			_ = appendLog(client, serverURL, token, job.ID, st.ID, "system", "unsupported step: uses="+st.Uses, secrets)
 			return 1, nil
@@ -283,12 +317,13 @@ func execStep(ctx context.Context, client *http.Client, serverURL, token string,
 
 func stepEnv(job leaseJobResp, ws string) []string {
 	runID := job.RunID
-	number, gitRef, gitSHA, project, org := "", "", "", "", ""
+	number, event, gitRef, gitSHA, project, org := "", "", "", "", "", ""
 	if job.Run != nil {
 		if job.Run.ID != "" {
 			runID = job.Run.ID
 		}
 		number = strconv.FormatInt(job.Run.Number, 10)
+		event = job.Run.Event
 		gitRef = job.Run.GitRef
 		gitSHA = job.Run.GitSHA
 		project = job.Run.ProjectSlug
@@ -300,12 +335,28 @@ func stepEnv(job leaseJobResp, ws string) []string {
 		"SHIPYARD_RUN_NUMBER="+number,
 		"SHIPYARD_JOB_ID="+job.ID,
 		"SHIPYARD_JOB_NAME="+job.Name,
+		"SHIPYARD_EVENT="+event,
 		"SHIPYARD_GIT_REF="+gitRef,
 		"SHIPYARD_GIT_SHA="+gitSHA,
 		"SHIPYARD_PROJECT="+project,
 		"SHIPYARD_ORG="+org,
 		"SHIPYARD_WORKSPACE="+ws,
 	)
+	if job.Run != nil && job.Run.PRNumber > 0 {
+		env = append(env,
+			"SHIPYARD_PR_NUMBER="+strconv.Itoa(job.Run.PRNumber),
+			"SHIPYARD_PR_BASE_SHA="+job.Run.PRBaseSHA,
+			"SHIPYARD_PR_TITLE="+job.Run.PRTitle,
+		)
+	}
+	if job.Repo != nil && job.Repo.ShareWithSteps {
+		env = append(env,
+			"GIT_ASKPASS="+askpassPath(job.ID),
+			"GIT_TERMINAL_PROMPT=0",
+			"SHIPYARD_GIT_USERNAME="+job.Repo.Username,
+			"SHIPYARD_GIT_TOKEN="+job.Repo.Token,
+		)
+	}
 	for k, v := range job.Env {
 		env = append(env, k+"="+v)
 	}
@@ -313,6 +364,40 @@ func stepEnv(job leaseJobResp, ws string) []string {
 		env = append(env, k+"="+v)
 	}
 	return env
+}
+
+func fetchDepth(with map[string]any) int {
+	switch v := with["fetch-depth"].(type) {
+	case float64:
+		return max(int(v), 0)
+	case string:
+		if n, err := strconv.Atoi(v); err == nil {
+			return max(n, 0)
+		}
+	}
+	return 1
+}
+
+func maskVariants(secrets []string) []string {
+	out := slices.Clone(secrets)
+	for _, secret := range secrets {
+		for _, encoded := range []string{url.QueryEscape(secret), url.PathEscape(secret)} {
+			if encoded != secret {
+				out = append(out, encoded)
+			}
+		}
+		for offset := range 3 {
+			full := base64.RawStdEncoding.EncodeToString(append(make([]byte, offset), secret...))
+			start := (offset*8 + 5) / 6
+			end := (8*(offset+len(secret)) - 6) / 6
+			if end-start+1 >= 8 {
+				stable := full[start : end+1]
+				out = append(out, stable, strings.NewReplacer("+", "-", "/", "_").Replace(stable))
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
+	return slices.Compact(out)
 }
 
 const askpassScript = `#!/bin/sh
@@ -329,10 +414,6 @@ func execCheckout(ctx context.Context, client *http.Client, serverURL, token str
 		return 1, nil
 	}
 	helper := askpassPath(job.ID)
-	if err := os.WriteFile(helper, []byte(askpassScript), 0o700); err != nil {
-		_ = appendLog(client, serverURL, token, job.ID, st.ID, "system", "checkout: "+err.Error(), secrets)
-		return 1, err
-	}
 	env := append(os.Environ(),
 		"GIT_ASKPASS="+helper,
 		"GIT_TERMINAL_PROMPT=0",
@@ -359,14 +440,21 @@ func execCheckout(ctx context.Context, client *http.Client, serverURL, token str
 		return code, err
 	}
 
+	fetch := func(target string) (int, error) {
+		args := []string{"fetch", "-q"}
+		if depth := fetchDepth(st.With); depth > 0 {
+			args = append(args, "--depth", strconv.Itoa(depth))
+		}
+		return git(append(args, "origin", target)...)
+	}
 	fetchedSHA := false
 	if gitSHA != "" {
-		code, err := git("fetch", "-q", "--depth", "1", "origin", gitSHA)
+		code, err := fetch(gitSHA)
 		switch {
 		case code == 0:
 			fetchedSHA = true
 		case gitRef != "":
-			if code, err := git("fetch", "-q", "--depth", "1", "origin", gitRef); code != 0 {
+			if code, err := fetch(gitRef); code != 0 {
 				return code, err
 			}
 		default:
@@ -377,7 +465,7 @@ func execCheckout(ctx context.Context, client *http.Client, serverURL, token str
 		if target == "" {
 			target = "HEAD"
 		}
-		if code, err := git("fetch", "-q", "--depth", "1", "origin", target); code != 0 {
+		if code, err := fetch(target); code != 0 {
 			return code, err
 		}
 	}
@@ -430,6 +518,71 @@ func execBuildImage(ctx context.Context, client *http.Client, serverURL, token, 
 	return 0, nil
 }
 
+func execUploadArtifact(ctx context.Context, client *http.Client, serverURL, token, jobID, ws string, st step, secrets []string) (int, error) {
+	fail := func(msg string) (int, error) {
+		_ = appendLog(client, serverURL, token, jobID, st.ID, "system", "upload-artifact: "+msg, secrets)
+		return 1, errors.New(msg)
+	}
+	name, _ := st.With["name"].(string)
+	rel, _ := st.With["path"].(string)
+	if name == "" || rel == "" {
+		return fail("with.name and with.path are required")
+	}
+	target := filepath.Join(ws, rel)
+	if inside, err := filepath.Rel(ws, target); err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
+		return fail("path must stay inside the workspace")
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return fail(err.Error())
+	}
+	body, contentType := io.Reader(nil), "application/octet-stream"
+	if info.IsDir() {
+		pr, pw := io.Pipe()
+		go func() { pw.CloseWithError(tarGz(pw, target)) }()
+		body, contentType, name = pr, "application/gzip", name+".tar.gz"
+	} else {
+		f, err := os.Open(target)
+		if err != nil {
+			return fail(err.Error())
+		}
+		defer f.Close()
+		body = f
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, serverURL+"/api/v1/runner/jobs/"+jobID+"/artifacts?name="+url.QueryEscape(name), body)
+	if err != nil {
+		return fail(err.Error())
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", contentType)
+	if !info.IsDir() {
+		req.ContentLength = info.Size()
+	}
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		return fail(err.Error())
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fail(fmt.Sprintf("server returned %s: %s", resp.Status, strings.TrimSpace(string(msg))))
+	}
+	_ = appendLog(client, serverURL, token, jobID, st.ID, "system", "uploaded artifact "+name, secrets)
+	return 0, nil
+}
+
+func tarGz(w io.Writer, dir string) error {
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+	if err := tw.AddFS(os.DirFS(dir)); err != nil {
+		return err
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return gz.Close()
+}
+
 func runCommand(client *http.Client, serverURL, token, jobID, stepID string, cmd *exec.Cmd, secrets []string) (int, error) {
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()
@@ -466,6 +619,7 @@ func streamLogs(client *http.Client, serverURL, token, jobID, stepID, stream str
 		chunk, err := br.ReadString('\n')
 		line := strings.TrimSuffix(chunk, "\n")
 		if err == nil || line != "" {
+			line = maskSecrets(line, secrets)
 			for len(line) > maxLogChunk {
 				_ = appendLog(client, serverURL, token, jobID, stepID, stream, line[:maxLogChunk], secrets)
 				line = line[maxLogChunk:]
@@ -520,6 +674,22 @@ func envOr(k, v string) string {
 		return x
 	}
 	return v
+}
+
+func dockerAvailable() bool {
+	if v := os.Getenv("SHIPYARD_RUNNER_DOCKER"); v != "" {
+		return v == "true" || v == "1"
+	}
+	socket := "/var/run/docker.sock"
+	if host := os.Getenv("DOCKER_HOST"); host != "" {
+		path, ok := strings.CutPrefix(host, "unix://")
+		if !ok {
+			return false
+		}
+		socket = path
+	}
+	info, err := os.Stat(socket)
+	return err == nil && info.Mode()&os.ModeSocket != 0
 }
 
 func runnerLabels(raw string) []string {
