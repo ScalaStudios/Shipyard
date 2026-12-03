@@ -31,6 +31,12 @@ It is not a Jenkins skin, Artifactory clone, or loosely coupled service collecti
 - PostgreSQL for transactional state; filesystem and S3-compatible blob storage for payloads.
 - Standalone first; distributed runners and cluster/HA must remain possible without forking the codebase.
 
+## Model governance
+
+- Work on this repository runs only on Claude Opus at High or Extra High (xhigh) reasoning effort.
+- Do not delegate any task to Fable, Sonnet, Haiku or any other model, including subagents, delegates and workflows.
+- A delegate or subagent is allowed only when it runs Claude Opus at High or xhigh effort.
+
 ## Commits
 
 When the user asks for commits:
