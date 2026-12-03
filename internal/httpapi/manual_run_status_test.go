@@ -1,0 +1,86 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/scm"
+)
+
+func TestManualRunPostsCommitStatus(t *testing.T) {
+	ctx := context.Background()
+	s, id := newDBTestServer(t)
+
+	var mu sync.Mutex
+	var states []string
+	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sha := strings.Repeat("d", 40)
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/repos/scala/portal/statuses/"+sha) {
+			var body struct{ State string }
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			states = append(states, body.State)
+			mu.Unlock()
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer forge.Close()
+
+	user, err := s.identity.CreateUser(ctx, "u"+id, id+"@example.test", "", "correct-horse-battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, err := s.orgs.CreateOrganization(ctx, user.ID, "org"+id, "Org", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := s.orgs.CreateProject(ctx, user.ID, org.ID, "portal", "Portal", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.scm.Create(ctx, scm.CreateInput{
+		OrganizationID: org.ID, ProjectID: project.ID, Provider: "github", Name: "portal",
+		BaseURL: forge.URL, RepoOwner: "scala", RepoName: "portal", AccessToken: "pat", WebhookSecret: "s", ActorID: user.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	def, err := s.pipelines.UpsertDefinition(ctx, project.ID, user.ID, "ci", "jobs:\n  a:\n    steps: [{run: \"true\"}]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, _, err := s.identity.CreateAPIToken(ctx, user.ID, "t", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body := `{"git_ref":"refs/heads/ci/shipyard","git_sha":"` + strings.Repeat("d", 40) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/orgs/"+org.ID+"/projects/"+project.ID+"/pipelines/"+def.ID+"/runs", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("start run: %d %s", rec.Code, rec.Body.String())
+	}
+	var out struct{ Run struct{ ID string } }
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+
+	info, err := s.scm.GetRunSCM(ctx, out.Run.ID)
+	if err != nil || info.ConnectionID == "" {
+		t.Fatalf("manual run not linked to the connection: %+v %v", info, err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE pipeline_runs SET status = 'succeeded' WHERE id = $1`, out.Run.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.maybeNotifyRunFinished(out.Run.ID)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(states, ",") != "pending,success" {
+		t.Fatalf("commit statuses posted: %v", states)
+	}
+}

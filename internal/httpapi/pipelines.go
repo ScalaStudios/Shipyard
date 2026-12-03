@@ -11,6 +11,7 @@ import (
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/pipeline"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/runners"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/scm"
 )
 
 type pipelineRequest struct {
@@ -70,6 +71,14 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.pipelines.AdvanceRunGraph(r.Context(), run.ID)
+	if conn, ok := s.leaseConnection(r.Context(), project.ID, ""); ok && run.GitSHA != "" {
+		runURL := fmt.Sprintf("%s/pipelines/runs/%s", s.publicURL(r.Context()), run.ID)
+		_ = s.scm.AttachRunSCM(r.Context(), run.ID, conn.ID, 0, "", runURL)
+		_ = scm.PostCommitStatus(r.Context(), scm.StatusInput{
+			Connection: conn, GitSHA: run.GitSHA, State: "pending", TargetURL: runURL,
+			Description: fmt.Sprintf("Run #%d started", run.Number),
+		})
+	}
 	pipelineSlugOrID := r.PathValue("pipelineID")
 	if def, derr := s.pipelines.GetDefinition(r.Context(), project.ID, run.PipelineID); derr == nil && def.Slug != "" {
 		pipelineSlugOrID = def.Slug
