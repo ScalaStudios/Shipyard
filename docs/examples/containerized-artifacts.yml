@@ -1,0 +1,30 @@
+pipeline:
+  name: e2e in a container
+
+on:
+  push:
+    branches: [main]
+  pull_request: {}
+
+jobs:
+  e2e:
+    runner:
+      docker: true
+    timeout_minutes: 30
+    steps:
+      - uses: shipyard/checkout
+      - name: playwright
+        run: |
+          docker run --rm \
+            -v "$SHIPYARD_WORKSPACE:$SHIPYARD_WORKSPACE" \
+            -w "$SHIPYARD_WORKSPACE" \
+            -u "$(id -u):$(id -g)" \
+            mcr.microsoft.com/playwright:v1.49.1-jammy \
+            sh -c "npm ci && npx playwright test --output=test-results" \
+            && echo 0 > .e2e-exit || echo 1 > .e2e-exit
+      - uses: shipyard/upload-artifact
+        with:
+          name: playwright-results
+          path: test-results
+      - name: fail if the tests failed
+        run: exit "$(cat .e2e-exit)"
