@@ -245,6 +245,10 @@ func (s *Service) runImportJob(jobID string, cred ForgeCredential, in StartImpor
 }
 
 func (s *Service) importOneRepo(ctx context.Context, cred ForgeCredential, in StartImportInput, repo RemoteRepo) (status, projectID, connID, errMsg string) {
+	repo, err := s.GetRemoteRepo(ctx, cred, repo.Owner, repo.Name)
+	if err != nil {
+		return "failed", "", "", "repository not accessible with this credential: " + err.Error()
+	}
 	if existing, err := s.FindConnectionByRepo(ctx, in.OrganizationID, cred.Provider, repo.Owner, repo.Name); err == nil {
 		return "skipped_exists", existing.ProjectID, existing.ID, ""
 	}

@@ -1,6 +1,7 @@
 package scm
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -66,6 +67,23 @@ func (s *Service) ListRemoteRepos(ctx context.Context, cred ForgeCredential, rem
 	default:
 		return nil, fmt.Errorf("remote repo browse not supported for provider %s", cred.Provider)
 	}
+}
+
+func (s *Service) GetRemoteRepo(ctx context.Context, cred ForgeCredential, owner, name string) (RemoteRepo, error) {
+	switch Family(cred.Provider) {
+	case "github", "gitea":
+	default:
+		return RemoteRepo{}, fmt.Errorf("repo lookup not supported for provider %s", cred.Provider)
+	}
+	var r installationRepo
+	endpoint := forgeAPIBase(cred) + "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
+	if err := doJSON(ctx, http.MethodGet, endpoint, cred.AccessToken, &r); err != nil {
+		return RemoteRepo{}, err
+	}
+	return RemoteRepo{
+		Owner: cmp.Or(r.Owner.Login, owner), Name: r.Name, FullName: r.FullName, Description: r.Description,
+		Private: r.Private, Archived: r.Archived, HTMLURL: r.HTMLURL, DefaultBranch: r.DefaultBranch,
+	}, nil
 }
 
 func forgeAPIBase(cred ForgeCredential) string {

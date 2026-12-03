@@ -1,8 +1,13 @@
 package httpapi
 
 import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/scm"
@@ -17,9 +22,32 @@ type forgeCredentialRequest struct {
 }
 
 type forgeImportRequest struct {
-	CredentialID string           `json:"credential_id"`
-	RemoteOrg    string           `json:"remote_org"`
-	Repos        []scm.RemoteRepo `json:"repos"`
+	CredentialID string          `json:"credential_id"`
+	RemoteOrg    string          `json:"remote_org"`
+	Repos        []importRepoRef `json:"repos"`
+}
+
+type importRepoRef struct {
+	Owner string
+	Name  string
+}
+
+func (ref *importRepoRef) UnmarshalJSON(b []byte) error {
+	var name string
+	if json.Unmarshal(b, &name) == nil {
+		if owner, repo, ok := strings.Cut(name, "/"); ok {
+			ref.Owner, ref.Name = owner, repo
+		} else {
+			ref.Name = name
+		}
+		return nil
+	}
+	var obj scm.RemoteRepo
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return errors.New("each repo must be a name, an owner/name string, or an object with owner and name")
+	}
+	ref.Owner, ref.Name = obj.Owner, obj.Name
+	return nil
 }
 
 func (s *Server) handleListForgeCredentials(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +73,7 @@ func (s *Server) handleCreateForgeCredential(w http.ResponseWriter, r *http.Requ
 	}
 	var req forgeCredentialRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	cred, err := s.scm.CreateCredential(r.Context(), scm.CreateCredentialInput{
@@ -129,8 +157,18 @@ func (s *Server) handleStartForgeImport(w http.ResponseWriter, r *http.Request) 
 	}
 	var req forgeImportRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
+	}
+	repos := make([]scm.RemoteRepo, 0, len(req.Repos))
+	for i, ref := range req.Repos {
+		owner := cmp.Or(strings.TrimSpace(ref.Owner), strings.TrimSpace(req.RemoteOrg))
+		name := strings.TrimSpace(ref.Name)
+		if owner == "" || name == "" {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("repos[%d]: owner and name required; pass owner/name or set remote_org", i))
+			return
+		}
+		repos = append(repos, scm.RemoteRepo{Owner: owner, Name: name})
 	}
 	public := s.apiURL(r.Context())
 	if public == "" {
@@ -140,7 +178,7 @@ func (s *Server) handleStartForgeImport(w http.ResponseWriter, r *http.Request) 
 		OrganizationID: org.ID,
 		CredentialID:   req.CredentialID,
 		RemoteOrg:      req.RemoteOrg,
-		Repos:          req.Repos,
+		Repos:          repos,
 		PublicBaseURL:  public,
 		ActorID:        currentUser(r).ID,
 		Orgs:           s.orgs,
