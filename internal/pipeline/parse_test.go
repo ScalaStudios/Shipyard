@@ -90,3 +90,31 @@ func TestMatchesPullRequestPresence(t *testing.T) {
 		t.Fatal("expected push not to match")
 	}
 }
+
+func TestMatchesPushTags(t *testing.T) {
+	tagsOnly, err := Parse("on:\n  push:\n    tags: [\"v*\"]\njobs:\n  a:\n    steps: [{run: x}]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	both, err := Parse("on:\n  push:\n    branches: [main]\n    tags: [\"v*\"]\njobs:\n  a:\n    steps: [{run: x}]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		doc  Document
+		ref  string
+		want bool
+	}{
+		{tagsOnly, "refs/tags/v1.2.0", true},
+		{tagsOnly, "refs/tags/nightly", false},
+		{tagsOnly, "refs/heads/main", false},
+		{both, "refs/heads/main", true},
+		{both, "refs/heads/dev", false},
+		{both, "refs/tags/v2", true},
+	}
+	for _, c := range cases {
+		if got := c.doc.Matches("push", c.ref); got != c.want {
+			t.Errorf("Matches(push, %s) = %v, want %v", c.ref, got, c.want)
+		}
+	}
+}

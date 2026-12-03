@@ -3,6 +3,7 @@ package pipeline
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -19,11 +20,17 @@ type PipelineMeta struct {
 }
 
 type JobSpec struct {
-	Needs  []string          `yaml:"needs"`
-	Runner RunnerSpec        `yaml:"runner"`
-	Image  string            `yaml:"image"`
-	Steps  []StepSpec        `yaml:"steps"`
-	Env    map[string]string `yaml:"env"`
+	Needs          []string          `yaml:"needs"`
+	Runner         RunnerSpec        `yaml:"runner"`
+	Image          string            `yaml:"image"`
+	Steps          []StepSpec        `yaml:"steps"`
+	Env            map[string]string `yaml:"env"`
+	Branches       []string          `yaml:"branches"`
+	Events         []string          `yaml:"events"`
+	Secrets        *[]string         `yaml:"secrets"`
+	TimeoutMinutes int               `yaml:"timeout_minutes"`
+	Concurrency    string            `yaml:"concurrency"`
+	Environment    string            `yaml:"environment"`
 }
 
 type RunnerSpec struct {
@@ -44,7 +51,7 @@ func Parse(source string) (Document, error) {
 	dec := yaml.NewDecoder(strings.NewReader(source))
 	dec.KnownFields(true)
 	if err := dec.Decode(&doc); err != nil {
-		return Document{}, fmt.Errorf("parse shipyard.yml: %w", err)
+		return Document{}, fmt.Errorf("parse pipeline yaml: %w", err)
 	}
 	if err := doc.Validate(); err != nil {
 		return Document{}, err
@@ -59,6 +66,9 @@ func (d Document) Validate() error {
 	for name, job := range d.Jobs {
 		if strings.TrimSpace(name) == "" {
 			return fmt.Errorf("job name cannot be empty")
+		}
+		if job.TimeoutMinutes < 0 {
+			return fmt.Errorf("job %q timeout_minutes cannot be negative", name)
 		}
 		if len(job.Steps) == 0 {
 			return fmt.Errorf("job %q must define at least one step", name)
@@ -80,7 +90,8 @@ func (d Document) Validate() error {
 	if err := detectCycle(d.Jobs); err != nil {
 		return err
 	}
-	return nil
+	_, err := d.Schedules()
+	return err
 }
 
 func detectCycle(jobs map[string]JobSpec) error {
@@ -147,22 +158,16 @@ func (d Document) Matches(eventType, gitRef string) bool {
 		if !ok {
 			return true
 		}
-		patterns, ok := spec["branches"].([]any)
-		if !ok {
+		branches, hasBranches := spec["branches"].([]any)
+		tags, hasTags := spec["tags"].([]any)
+		if !hasBranches && !hasTags {
 			return true
 		}
-		branch := strings.TrimPrefix(gitRef, "refs/heads/")
-		if branch == gitRef {
-			return false
+		if tag, ok := strings.CutPrefix(gitRef, "refs/tags/"); ok {
+			return hasTags && matchAny(tags, tag)
 		}
-		for _, p := range patterns {
-			pattern, ok := p.(string)
-			if !ok {
-				continue
-			}
-			if matchBranch(pattern, branch) {
-				return true
-			}
+		if branch, ok := strings.CutPrefix(gitRef, "refs/heads/"); ok {
+			return hasBranches && matchAny(branches, branch)
 		}
 		return false
 	case "pull_request", "pull_request_sync", "merge_request":
@@ -173,6 +178,44 @@ func (d Document) Matches(eventType, gitRef string) bool {
 		return ok
 	}
 	return true
+}
+
+func (j JobSpec) RunsFor(event, gitRef string) bool {
+	if len(j.Events) > 0 && !slices.Contains(j.Events, NormalizeEvent(event)) {
+		return false
+	}
+	if len(j.Branches) == 0 {
+		return true
+	}
+	branch, ok := strings.CutPrefix(gitRef, "refs/heads/")
+	if !ok {
+		branch = gitRef
+	}
+	return slices.ContainsFunc(j.Branches, func(p string) bool { return matchBranch(p, branch) })
+}
+
+func (j JobSpec) AllowsSecret(event, envName string) bool {
+	if j.Secrets == nil {
+		return NormalizeEvent(event) != "pull_request"
+	}
+	return slices.ContainsFunc(*j.Secrets, func(name string) bool { return strings.EqualFold(name, envName) })
+}
+
+func NormalizeEvent(event string) string {
+	switch event {
+	case "pull_request_sync", "merge_request", "PullRequestHook":
+		return "pull_request"
+	}
+	return event
+}
+
+func matchAny(patterns []any, name string) bool {
+	for _, p := range patterns {
+		if pattern, ok := p.(string); ok && matchBranch(pattern, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchBranch(pattern, branch string) bool {
