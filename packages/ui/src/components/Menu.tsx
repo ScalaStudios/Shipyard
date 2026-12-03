@@ -15,6 +15,8 @@ export function Menu({
   items,
   placement = "bottom-start",
   triggerClassName,
+  triggerId,
+  disabled,
   width = 240,
 }: {
   trigger: ReactNode;
@@ -22,7 +24,9 @@ export function Menu({
   items: MenuItem[];
   placement?: Placement;
   triggerClassName?: string;
-  width?: number;
+  triggerId?: string;
+  disabled?: boolean;
+  width?: number | "trigger";
 }) {
   const [open, setOpen] = useState(false);
   const [style, setStyle] = useState<CSSProperties>({});
@@ -35,10 +39,11 @@ export function Menu({
     function place() {
       const r = buttonRef.current?.getBoundingClientRect();
       if (!r) return;
-      const left = Math.min(Math.max(8, placement === "bottom-end" ? r.right - width : placement === "right-end" ? r.right + 8 : r.left), window.innerWidth - width - 8);
-      if (placement === "top-start") setStyle({ left, bottom: window.innerHeight - r.top + 6, width });
-      else if (placement === "right-end") setStyle({ left, bottom: window.innerHeight - r.bottom, width });
-      else setStyle({ left, top: r.bottom + 6, width });
+      const w = width === "trigger" ? r.width : width;
+      const left = Math.min(Math.max(8, placement === "bottom-end" ? r.right - w : placement === "right-end" ? r.right + 8 : r.left), window.innerWidth - w - 8);
+      if (placement === "top-start") setStyle({ left, bottom: window.innerHeight - r.top + 6, width: w });
+      else if (placement === "right-end") setStyle({ left, bottom: window.innerHeight - r.bottom, width: w });
+      else setStyle({ left, top: r.bottom + 6, width: w });
     }
     place();
     window.addEventListener("resize", place);
@@ -47,7 +52,7 @@ export function Menu({
 
   useEffect(() => {
     if (!open) return;
-    listRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+    (listRef.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? listRef.current?.querySelector<HTMLElement>('[role^="menuitem"]'))?.focus();
     function onDown(event: MouseEvent) {
       const target = event.target as Node;
       if (buttonRef.current?.contains(target) || listRef.current?.contains(target)) return;
@@ -87,7 +92,9 @@ export function Menu({
     <>
       <button
         ref={buttonRef}
+        id={triggerId}
         type="button"
+        disabled={disabled}
         className={triggerClassName}
         aria-haspopup="menu"
         aria-expanded={open}

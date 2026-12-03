@@ -5,6 +5,7 @@ export function Panel({
   title,
   description,
   meta,
+  count,
   actions,
   children,
   className,
@@ -12,6 +13,7 @@ export function Panel({
   title?: string;
   description?: ReactNode;
   meta?: ReactNode;
+  count?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -19,11 +21,12 @@ export function Panel({
   const classes = [styles.panel, className].filter(Boolean).join(" ");
   return (
     <section className={classes}>
-      {title || meta || actions ? (
+      {title || meta || count !== undefined || actions ? (
         <header className={styles.head}>
           <div className={styles.headCopy}>
             <div className={styles.headMain}>
               {title ? <h2 className={styles.title}>{title}</h2> : null}
+              {count !== undefined ? <span className={styles.count}>{count}</span> : null}
               {meta}
             </div>
             {description ? <p className={styles.description}>{description}</p> : null}

@@ -11,3 +11,5 @@ export { Icon } from "./components/Icon";
 export type { IconName, IconVariant } from "./components/Icon";
 export { Menu } from "./components/Menu";
 export type { MenuItem } from "./components/Menu";
+export { Select } from "./components/Select";
+export type { SelectOption } from "./components/Select";

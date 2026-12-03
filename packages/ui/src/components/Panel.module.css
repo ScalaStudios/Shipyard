@@ -53,3 +53,9 @@
 .body {
   padding: 0;
 }
+
+.count {
+  color: var(--sy-color-text-faint);
+  font-size: var(--sy-text-sm-size);
+  font-variant-numeric: tabular-nums;
+}
