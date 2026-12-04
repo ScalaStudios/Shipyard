@@ -43,8 +43,8 @@ export function SessionsPage() {
                     {describeAgent(s.user_agent)} {s.current ? <Tag>This browser</Tag> : null}
                   </td>
                   <td className="mono">{s.ip || "—"}</td>
-                  <td>{timeAgo(s.created_at)}</td>
-                  <td>{formatDate(s.expires_at)}</td>
+                  <td className={table.nowrap}>{timeAgo(s.created_at)}</td>
+                  <td className={table.nowrap}>{formatDate(s.expires_at)}</td>
                   <td className={table.actionCol}>
                     {s.current ? null : (
                       <Button size="compact" variant="dangerOutline" loading={revoke.isPending && revoke.variables === s.id} onClick={() => revoke.mutate(s.id)}>

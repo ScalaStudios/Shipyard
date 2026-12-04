@@ -105,7 +105,7 @@ export function ReleasesPage() {
                   <tr key={r.id}>
                     <td className="mono">{r.version}</td>
                     <td>{r.title}</td>
-                    <td className={table.muted}>{formatTime(r.created_at)}</td>
+                    <td className={`${table.muted} ${table.nowrap}`}>{formatTime(r.created_at)}</td>
                   </tr>
                 ))}
               </tbody>

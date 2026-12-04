@@ -139,7 +139,7 @@ export function MembersSettingsPage() {
                             </div>
                           )}
                         </td>
-                        <td className={table.muted}>{formatTime(m.created_at)}</td>
+                        <td className={`${table.muted} ${table.nowrap}`}>{formatTime(m.created_at)}</td>
                         <td className={table.actionCol}>
                           {canManage && !self ? (
                             <HoldToConfirm size="sm" doneLabel="Removed" disabled={busy} onConfirm={() => void remove(m)}>

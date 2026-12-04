@@ -81,8 +81,8 @@ export function ServiceAccountsPage() {
                   </td>
                   <td className="mono">{sa.role}</td>
                   <td>{sa.token_count}</td>
-                  <td>{sa.last_used_at ? timeAgo(sa.last_used_at) : <span className={table.muted}>Never</span>}</td>
-                  <td>{formatDate(sa.created_at)}</td>
+                  <td className={table.nowrap}>{sa.last_used_at ? timeAgo(sa.last_used_at) : <span className={table.muted}>Never</span>}</td>
+                  <td className={table.nowrap}>{formatDate(sa.created_at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -211,7 +211,7 @@ function ServiceAccountDetail({ account, onBack, canManage }: { account: Service
                         {(t.permissions ?? []).join(", ")}
                       </td>
                       <td>{timeUntil(t.expires_at)}</td>
-                      <td>{t.last_used_at ? timeAgo(t.last_used_at) : "Never"}</td>
+                      <td className={table.nowrap}>{t.last_used_at ? timeAgo(t.last_used_at) : "Never"}</td>
                       <td>
                         <TokenStatus token={t} />
                       </td>

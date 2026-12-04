@@ -88,7 +88,7 @@ export function TokensPage() {
                   <td className={styles.scope}>{scopeSummary(t, orgName)}</td>
                   <td>{t.kind === "legacy" ? <span className={table.muted}>Not limited</span> : <span title={(t.permissions ?? []).join(", ")}>{t.permissions?.length ?? 0}</span>}</td>
                   <td>{timeUntil(t.expires_at)}</td>
-                  <td>{t.last_used_at ? timeAgo(t.last_used_at) : <span className={table.muted}>Never</span>}</td>
+                  <td className={table.nowrap}>{t.last_used_at ? timeAgo(t.last_used_at) : <span className={table.muted}>Never</span>}</td>
                   <td>
                     <TokenStatus token={t} />
                   </td>

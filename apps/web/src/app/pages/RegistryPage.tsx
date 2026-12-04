@@ -534,8 +534,8 @@ shipyardToken=${registryToken}`;
                           </span>
                         </td>
                         <td className={table.muted}>{(t.scopes ?? []).join(", ") || "full access"}</td>
-                        <td className={table.muted}>{formatTime(t.created_at)}</td>
-                        <td className={table.muted}>{t.last_used_at ? formatTime(t.last_used_at) : "never"}</td>
+                        <td className={`${table.muted} ${table.nowrap}`}>{formatTime(t.created_at)}</td>
+                        <td className={`${table.muted} ${table.nowrap}`}>{t.last_used_at ? formatTime(t.last_used_at) : "Never"}</td>
                         <td className={table.actionCol}>
                           <Button
                             type="button"

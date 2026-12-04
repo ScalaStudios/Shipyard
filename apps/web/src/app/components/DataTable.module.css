@@ -1,6 +1,9 @@
 .wrap {
   width: 100%;
   overflow: auto;
+  background:
+    linear-gradient(to left, var(--sy-color-bg-surface) 40%, transparent) right / 24px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--sy-color-text-primary) 14%, transparent), transparent) right / 12px 100% no-repeat scroll;
 }
 
 .table {
@@ -92,6 +95,7 @@ td.actionCol > div {
   background: none;
   color: var(--sy-color-link);
   font: inherit;
+  text-align: left;
   cursor: pointer;
   text-underline-offset: 3px;
 }
@@ -99,6 +103,10 @@ td.actionCol > div {
 .rowButton:hover {
   color: var(--sy-color-action-primary);
   text-decoration: underline;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 .muted {
@@ -207,6 +215,22 @@ td.actionCol > div {
 @media (max-width: 640px) {
   .wide {
     display: none;
+  }
+
+  .table th,
+  .table td {
+    padding-right: var(--sy-space-2);
+    padding-left: var(--sy-space-2);
+  }
+
+  .table th:first-child,
+  .table td:first-child {
+    padding-left: var(--sy-space-4);
+  }
+
+  .table th:last-child,
+  .table td:last-child {
+    padding-right: var(--sy-space-4);
   }
 }
 

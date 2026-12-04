@@ -54,7 +54,7 @@ export function WebhooksSettingsPage() {
               <tbody>
                 {deliveries.map((d) => (
                   <tr key={d.id}>
-                    <td className={table.muted}>{formatTime(d.created_at)}</td>
+                    <td className={`${table.muted} ${table.nowrap}`}>{formatTime(d.created_at)}</td>
                     <td className="mono">{d.provider}</td>
                     <td className="mono">{d.event_type}</td>
                     <td>

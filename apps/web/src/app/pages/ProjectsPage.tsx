@@ -190,9 +190,9 @@ export function ProjectsPage() {
                     {filtered.map((p) => (
                       <tr key={p.id}>
                         <td>
-                          <button type="button" className={table.rowButton} onClick={() => openProject(p)}>
+                          <Link to="/pipelines" className={table.nowrap} onClick={() => setProjectID(p.id)}>
                             {p.name}
-                          </button>
+                          </Link>
                           {project?.id === p.id ? <span className={table.muted}> · current</span> : null}
                         </td>
                         <td className={`mono ${table.muted} ${table.wide}`}>{p.slug}</td>

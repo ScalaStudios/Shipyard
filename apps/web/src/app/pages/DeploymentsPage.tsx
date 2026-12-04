@@ -196,7 +196,7 @@ export function DeploymentsPage() {
                           {last ? (
                             <span className={styles.last} title={formatTime(last.created_at)}>
                               <RunStatus status={last.status} />
-                              <span className={table.muted}>
+                              <span className={`${table.muted} ${table.nowrap}`}>
                                 {releaseByID[last.release_id]?.version ?? ""} · {timeAgo(last.created_at)}
                               </span>
                             </span>
@@ -259,7 +259,7 @@ export function DeploymentsPage() {
                       </td>
                       <td>{envByID[d.environment_id]?.name ?? "Deleted environment"}</td>
                       <td className="mono">{releaseByID[d.release_id]?.version ?? "Deleted release"}</td>
-                      <td className={table.muted} title={formatTime(d.created_at)}>
+                      <td className={`${table.muted} ${table.nowrap}`} title={formatTime(d.created_at)}>
                         {timeAgo(d.created_at)}
                       </td>
                     </tr>

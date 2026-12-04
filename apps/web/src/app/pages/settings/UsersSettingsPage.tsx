@@ -115,7 +115,7 @@ export function UsersSettingsPage() {
                         {self ? <Tag>You</Tag> : null}
                       </div>
                     </td>
-                    <td className={table.muted}>{formatTime(u.created_at)}</td>
+                    <td className={`${table.muted} ${table.nowrap}`}>{formatTime(u.created_at)}</td>
                     <td className={`${table.actionCol} ${table.muted}`} aria-hidden>
                       ›
                     </td>

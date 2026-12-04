@@ -147,7 +147,7 @@ export function OverviewPage() {
                       <RunStatus status={run.status} />
                     </td>
                     <td className={`mono ${table.wide}`}>{branch(run.git_ref)}</td>
-                    <td className={table.muted}>{timeAgo(run.created_at, now)}</td>
+                    <td className={`${table.muted} ${table.nowrap}`}>{timeAgo(run.created_at, now)}</td>
                   </tr>
                 ))}
               </tbody>
