@@ -10,14 +10,17 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
   const [count, setCount] = useState(0);
+  const [failed, setFailed] = useState(false);
   const [panelPos, setPanelPos] = useState({ top: 48, right: 12 });
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   async function refresh() {
     try {
       const res = await api.listNotifications(true);
-      setItems((res.notifications ?? []).slice(0, 8));
+      const unread = res.notifications ?? [];
+      setItems(unread.slice(0, 8));
       setCount(res.unread_count ?? 0);
+      setFailed(unread.some((n) => notificationStatus(n.kind) === "danger"));
     } catch {
       /* ignore while offline */
     }
@@ -115,7 +118,7 @@ export function NotificationBell() {
       >
         <Icon name="notifications" />
         {count > 0 ? (
-          <span className={styles.badge} data-failed={items.some((n) => notificationStatus(n.kind) === "danger") || undefined} aria-hidden="true">
+          <span className={styles.badge} data-failed={failed || undefined} aria-hidden="true">
             {count > 9 ? "9+" : count}
           </span>
         ) : null}
