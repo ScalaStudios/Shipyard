@@ -1,5 +1,8 @@
 import {
   Maximize4,
+  MinusCirlce,
+  Global,
+  Check,
   TextalignJustifyleft,
   Activity,
   Add,
@@ -121,6 +124,9 @@ const ICONS = {
   danger: Danger,
   info: InfoCircle,
   forbidden: Forbidden2,
+  minus: MinusCirlce,
+  globe: Global,
+  check: Check,
 } satisfies Record<string, IconComponent>;
 
 export type IconName = keyof typeof ICONS;

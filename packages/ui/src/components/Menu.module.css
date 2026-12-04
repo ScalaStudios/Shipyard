@@ -67,10 +67,8 @@
 }
 
 .check {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--sy-radius-full);
-  background: var(--sy-color-action-primary);
+  display: inline-flex;
+  color: var(--sy-color-text-primary);
 }
 
 .label {

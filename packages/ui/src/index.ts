@@ -14,3 +14,6 @@ export type { MenuItem } from "./components/Menu";
 export { Select } from "./components/Select";
 export type { SelectOption } from "./components/Select";
 export { Segmented } from "./components/Segmented";
+export { Tag } from "./components/Tag";
+export { Dialog } from "./components/Dialog";
+export { Alert } from "./components/Alert";

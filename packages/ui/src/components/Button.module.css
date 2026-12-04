@@ -96,7 +96,7 @@
 }
 
 .compact {
-  min-height: 28px;
+  min-height: var(--sy-control-height-compact);
   padding: 0 var(--sy-space-3);
   font-size: 13px;
 }

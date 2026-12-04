@@ -1,0 +1,30 @@
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sy-space-2);
+  margin: 0;
+  padding: var(--sy-space-3);
+  border-radius: var(--sy-radius-control);
+  font-size: var(--sy-text-sm-size);
+  line-height: 20px;
+}
+
+.alert svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.alert[data-tone="danger"] {
+  background: var(--sy-color-status-danger-container);
+  color: var(--sy-color-status-danger);
+}
+
+.alert[data-tone="warning"] {
+  background: var(--sy-color-status-warning-container);
+  color: var(--sy-color-status-warning);
+}
+
+.alert[data-tone="info"] {
+  background: var(--sy-color-status-info-container);
+  color: var(--sy-color-status-info);
+}

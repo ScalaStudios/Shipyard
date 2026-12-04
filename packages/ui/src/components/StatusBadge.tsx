@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Icon, type IconName } from "./Icon";
 import styles from "./StatusBadge.module.css";
 
 export type Status = "success" | "warning" | "danger" | "info" | "neutral";
@@ -11,10 +12,18 @@ const labels: Record<Status, string> = {
   neutral: "Unknown",
 };
 
+const icons: Record<Status, IconName> = {
+  success: "success",
+  warning: "warning",
+  danger: "failure",
+  info: "clock",
+  neutral: "minus",
+};
+
 export function StatusBadge({ status, children }: { status: Status; children?: ReactNode }) {
   return (
     <span className={`${styles.badge} ${styles[status]}`} data-status={status}>
-      <span className={styles.dot} aria-hidden="true" />
+      <Icon name={icons[status]} size={14} />
       <span>{children ?? labels[status]}</span>
     </span>
   );

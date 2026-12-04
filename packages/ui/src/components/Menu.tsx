@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "./Icon";
 import styles from "./Menu.module.css";
 
 export type MenuItem =
@@ -128,7 +129,7 @@ export function Menu({
                     {item.icon ? <span className={styles.icon}>{item.icon}</span> : null}
                     <span className={styles.text}>{item.label}</span>
                     {item.hint ? <span className={styles.hint}>{item.hint}</span> : null}
-                    {item.checked ? <span className={styles.check} aria-hidden="true" /> : null}
+                    {item.checked ? <span className={styles.check}><Icon name="check" /></span> : null}
                   </button>
                 );
               })}
