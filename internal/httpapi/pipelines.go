@@ -8,12 +8,14 @@ import (
 	"regexp"
 	"time"
 
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/access"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/identity"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/orgs"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/pipeline"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/rbac"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/runners"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/scm"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/version"
 )
 
 type pipelineRequest struct {
@@ -256,7 +258,14 @@ func (s *Server) handleListRunners(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"runners": list})
+	if tok := tokenFrom(r.Context()); tok != nil && !tok.Legacy() {
+		for i := range list {
+			if job := list[i].CurrentJob; job != nil && (!tok.Allows(access.PipelinesRead) || !tok.AllowsProject(list[i].OrganizationID, job.ProjectID)) {
+				list[i].CurrentJob = nil
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"runners": list, "server_version": version.Version})
 }
 
 type regTokenRequest struct {

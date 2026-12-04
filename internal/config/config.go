@@ -15,6 +15,7 @@ type Config struct {
 	HTTPAddr             string
 	DatabaseURL          string
 	MigrationsDir        string
+	RunnerBinaryDir      string
 	StorageBackend       string
 	StorageFilesystemDir string
 	S3Endpoint           string
@@ -48,6 +49,7 @@ func Load() (Config, error) {
 		HTTPAddr:             envOr("SHIPYARD_HTTP_ADDR", ":8080"),
 		DatabaseURL:          os.Getenv("SHIPYARD_DATABASE_URL"),
 		MigrationsDir:        envOr("SHIPYARD_MIGRATIONS_DIR", "migrations"),
+		RunnerBinaryDir:      envOr("SHIPYARD_RUNNER_BINARY_DIR", "runners"),
 		StorageBackend:       strings.ToLower(envOr("SHIPYARD_STORAGE_BACKEND", "filesystem")),
 		StorageFilesystemDir: envOr("SHIPYARD_STORAGE_DIR", "data/blobs"),
 		S3Endpoint:           os.Getenv("SHIPYARD_S3_ENDPOINT"),

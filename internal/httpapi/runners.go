@@ -2,10 +2,18 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +24,7 @@ import (
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/runners"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/scm"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/secrets/mask"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/version"
 )
 
 type runnerRegisterRequest struct {
@@ -51,7 +60,9 @@ func (s *Server) handleDeleteRunner(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRunnerHeartbeat(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Labels []string `json:"labels"`
+		Labels   []string `json:"labels"`
+		Version  string   `json:"version"`
+		Platform string   `json:"platform"`
 	}
 	if r.ContentLength != 0 {
 		if err := decodeJSON(r, &req); err != nil {
@@ -59,10 +70,94 @@ func (s *Server) handleRunnerHeartbeat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.runners.Heartbeat(r.Context(), currentRunner(r).ID, req.Labels); err != nil {
+	if len(req.Version) > 64 || len(req.Platform) > 32 || req.Platform != "" && !platformPattern.MatchString(req.Platform) {
+		writeError(w, http.StatusBadRequest, "invalid version or platform")
+		return
+	}
+	action, err := s.runners.Heartbeat(r.Context(), currentRunner(r).ID, req.Labels, req.Version, req.Platform)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "server_version": version.Version, "action": action})
+}
+
+var platformPattern = regexp.MustCompile(`^[a-z0-9]+-[a-z0-9]+$`)
+
+var runnerPlatforms = map[string]bool{
+	"linux-amd64": true, "linux-arm64": true, "darwin-amd64": true, "darwin-arm64": true, "windows-amd64": true,
+}
+
+var runnerChecksums sync.Map
+
+func (s *Server) handleRunnerBinary(w http.ResponseWriter, r *http.Request) {
+	platform := r.URL.Query().Get("platform")
+	if !runnerPlatforms[platform] {
+		writeError(w, http.StatusBadRequest, "unsupported platform")
+		return
+	}
+	name := "shipyard-runner-" + platform
+	if strings.HasPrefix(platform, "windows-") {
+		name += ".exe"
+	}
+	path := filepath.Join(s.opts.RunnerBinaryDir, name)
+	f, err := os.Open(path)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "no runner build for this platform")
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	key := path + "@" + info.ModTime().String()
+	sum, ok := runnerChecksums.Load(key)
+	if !ok {
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		sum, _ = runnerChecksums.LoadOrStore(key, hex.EncodeToString(h.Sum(nil)))
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Shipyard-Version", version.Version)
+	w.Header().Set("X-Checksum-Sha256", sum.(string))
+	http.ServeContent(w, r, name, info.ModTime(), f)
+}
+
+func (s *Server) handleRunnerAction(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		return
+	}
+	runner, err := s.runners.Get(r.Context(), r.PathValue("runnerID"))
+	if err != nil {
+		mapIdentityError(w, err)
+		return
+	}
+	if _, ok := s.requireRunnerScope(w, r, runner.OrganizationID); !ok {
+		return
+	}
+	switch req.Action {
+	case runners.ActionUpdate, runners.ActionRestart:
+		err = s.runners.RequestAction(r.Context(), runner.ID, req.Action)
+	case "drain", "resume":
+		err = s.runners.SetDrained(r.Context(), runner.ID, req.Action == "drain")
+	default:
+		writeError(w, http.StatusBadRequest, "action must be update, restart, drain or resume")
+		return
+	}
+	if err != nil {
+		mapIdentityError(w, err)
+		return
+	}
+	s.recordAudit(r, "runner."+req.Action, "runner", runner.ID, runner.OrganizationID, map[string]any{"name": runner.Name})
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
 }
 

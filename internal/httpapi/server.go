@@ -34,17 +34,18 @@ import (
 )
 
 type Options struct {
-	AllowRegister  bool
-	SessionTTL     time.Duration
-	NodeID         string
-	SecretsKey     string
-	PublicURL      string
-	APIURL         string
-	OIDC           []oidc.ProviderConfig
-	ForgeOAuth     []oidc.ProviderConfig
-	TrustedProxies []netip.Prefix
-	ClientIPHeader string
-	DevCORS        bool
+	AllowRegister   bool
+	SessionTTL      time.Duration
+	NodeID          string
+	SecretsKey      string
+	PublicURL       string
+	RunnerBinaryDir string
+	APIURL          string
+	OIDC            []oidc.ProviderConfig
+	ForgeOAuth      []oidc.ProviderConfig
+	TrustedProxies  []netip.Prefix
+	ClientIPHeader  string
+	DevCORS         bool
 }
 
 type Server struct {
@@ -188,11 +189,13 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/v1/runners", s.requireAuth(s.handleListRunners))
 	s.mux.HandleFunc("DELETE /api/v1/runners/{runnerID}", s.requireAdmin(s.handleDeleteRunner))
+	s.mux.HandleFunc("POST /api/v1/runners/{runnerID}/actions", s.requireAuth(s.handleRunnerAction))
 	s.mux.HandleFunc("POST /api/v1/runners/registration-tokens", s.requireAuth(s.handleCreateRunnerRegToken))
 	s.mux.HandleFunc("POST /api/v1/runners/install-token", s.requireAuth(s.handleCreateRunnerInstall))
 	s.mux.HandleFunc("GET /api/v1/runners/install.sh", s.handleRunnerInstallScript)
 	s.mux.HandleFunc("POST /api/v1/runner/register", s.handleRunnerRegister)
 	s.mux.HandleFunc("POST /api/v1/runner/heartbeat", s.requireRunner(s.handleRunnerHeartbeat))
+	s.mux.HandleFunc("GET /api/v1/runner/binary", s.requireRunner(s.handleRunnerBinary))
 	s.mux.HandleFunc("POST /api/v1/runner/jobs/lease", s.requireRunner(s.handleRunnerLease))
 	s.mux.HandleFunc("POST /api/v1/runner/jobs/{jobID}/start", s.requireRunner(s.handleRunnerStartJob))
 	s.mux.HandleFunc("POST /api/v1/runner/jobs/{jobID}/complete", s.requireRunner(s.handleRunnerCompleteJob))

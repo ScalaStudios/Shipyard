@@ -43,6 +43,7 @@ var routePermissions = map[string]access.Permission{
 	"POST /api/v1/runners/registration-tokens": access.RunnersWrite,
 	"POST /api/v1/runners/install-token":       access.RunnersWrite,
 	"DELETE /api/v1/runners/{runnerID}":        access.InstanceAdmin,
+	"POST /api/v1/runners/{runnerID}/actions":  access.RunnersWrite,
 
 	"GET /api/v1/orgs/{orgID}/projects/{projectID}/artifacts":                       access.RegistryRead,
 	"POST /api/v1/orgs/{orgID}/projects/{projectID}/artifacts":                      access.RegistryWrite,

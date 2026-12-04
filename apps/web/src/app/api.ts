@@ -113,7 +113,14 @@ export type Runner = {
   drained?: boolean;
   untrusted?: boolean;
   created_at?: string;
+  organization_id?: string;
+  version?: string;
+  platform?: string;
+  requested_action?: "update" | "restart" | "";
+  current_job?: { id: string; name: string; run_id: string; run_number: number; project_name: string };
 };
+
+export type RunnerAction = "update" | "restart" | "drain" | "resume";
 
 export type RunnerInstall = {
   token: string;
@@ -439,7 +446,9 @@ export const api = {
       }`,
     ),
 
-  listRunners: () => request<{ runners: Runner[] }>("/api/v1/runners"),
+  listRunners: () => request<{ runners: Runner[]; server_version: string }>("/api/v1/runners"),
+  runnerAction: (runnerID: string, action: RunnerAction) =>
+    request<{ status: string }>(`/api/v1/runners/${runnerID}/actions`, { method: "POST", body: JSON.stringify({ action }) }),
   deleteRunner: (runnerID: string) =>
     request<{ status: string }>(`/api/v1/runners/${runnerID}`, { method: "DELETE" }),
   createRunnerRegToken: (payload?: { organization_id?: string; ttl?: string }) =>

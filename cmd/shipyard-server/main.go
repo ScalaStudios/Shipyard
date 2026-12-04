@@ -85,17 +85,18 @@ func main() {
 	}
 
 	opts := httpapi.Options{
-		AllowRegister:  cfg.AllowRegister,
-		SessionTTL:     cfg.SessionTTL,
-		NodeID:         cfg.NodeID,
-		SecretsKey:     cfg.SecretsKey,
-		PublicURL:      cfg.PublicURL,
-		APIURL:         cfg.APIURL,
-		OIDC:           cfg.OIDCProviders,
-		ForgeOAuth:     cfg.ForgeOAuthProviders,
-		TrustedProxies: cfg.TrustedProxies,
-		ClientIPHeader: cfg.ClientIPHeader,
-		DevCORS:        cfg.DevCORS,
+		AllowRegister:   cfg.AllowRegister,
+		SessionTTL:      cfg.SessionTTL,
+		NodeID:          cfg.NodeID,
+		SecretsKey:      cfg.SecretsKey,
+		PublicURL:       cfg.PublicURL,
+		RunnerBinaryDir: cfg.RunnerBinaryDir,
+		APIURL:          cfg.APIURL,
+		OIDC:            cfg.OIDCProviders,
+		ForgeOAuth:      cfg.ForgeOAuthProviders,
+		TrustedProxies:  cfg.TrustedProxies,
+		ClientIPHeader:  cfg.ClientIPHeader,
+		DevCORS:         cfg.DevCORS,
 	}
 	api := httpapi.New(pool, store, opts)
 	server := &http.Server{

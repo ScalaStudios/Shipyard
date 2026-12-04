@@ -85,3 +85,10 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.version {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sy-space-2);
+  white-space: nowrap;
+}

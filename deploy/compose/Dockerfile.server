@@ -3,12 +3,18 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /out/shipyard-server ./cmd/shipyard-server
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -ldflags "-X git.lunarlabs.dev/Shipyard/shipyard/internal/version.Version=${VERSION}" -o /out/shipyard-server ./cmd/shipyard-server
+RUN for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
+      os=${p%/*}; arch=${p#*/}; ext=; [ "$os" = windows ] && ext=.exe; \
+      CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -ldflags "-X git.lunarlabs.dev/Shipyard/shipyard/internal/version.Version=${VERSION}" -o /out/runners/shipyard-runner-$os-$arch$ext ./cmd/shipyard-runner || exit 1; \
+    done
 RUN mkdir -p /out/blobs
 
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/shipyard-server /app/shipyard-server
+COPY --from=build /out/runners /app/runners
 COPY migrations /app/migrations
 COPY --from=build --chown=nonroot:nonroot /out/blobs /data/blobs
 USER nonroot:nonroot

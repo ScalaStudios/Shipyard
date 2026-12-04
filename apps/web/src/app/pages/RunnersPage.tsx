@@ -1,12 +1,13 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, HoldToConfirm, Icon, Panel, StatusBadge, Tag, type Status } from "@shipyard/ui";
+import { Link } from "react-router-dom";
+import { Button, EmptyState, HoldToConfirm, Icon, Menu, Panel, StatusBadge, Tag, type Status } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
 import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { useWorkspace } from "../context/WorkspaceContext";
-import { api, Runner, RunnerInstall } from "../api";
+import { api, Runner, RunnerAction, RunnerInstall } from "../api";
 import { formatTime, heartbeatAgeMs, isRunnerAlive } from "../lib/format";
 import { usePageTitle } from "../lib/usePageTitle";
 import styles from "./RunnersPage.module.css";
@@ -29,6 +30,7 @@ export function RunnersPage() {
   usePageTitle("Runners");
   const { user, org, setError } = useWorkspace();
   const [runners, setRunners] = useState<Runner[]>([]);
+  const [serverVersion, setServerVersion] = useState("");
   const [adding, setAdding] = useState(false);
   const [install, setInstall] = useState<RunnerInstall | null>(null);
   const [name, setName] = useState("runner-1");
@@ -45,9 +47,22 @@ export function RunnersPage() {
     try {
       const res = await api.listRunners();
       setRunners(res.runners ?? []);
+      setServerVersion(res.server_version ?? "");
       setNow(Date.now());
     } finally {
       setLoading(false);
+    }
+  }
+
+  const canManage = (r: Runner) => user.is_admin || (canAdd && !!r.organization_id && r.organization_id === org?.id);
+  const outdated = (r: Runner) => serverVersion !== "" && serverVersion !== "dev" && r.version !== serverVersion;
+
+  async function act(runner: Runner, action: RunnerAction) {
+    try {
+      await api.runnerAction(runner.id, action);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `failed to ${action} runner`);
     }
   }
 
@@ -211,10 +226,12 @@ export function RunnersPage() {
               <tr>
                 <th>Runner</th>
                 <th>Status</th>
+                <th>Version</th>
+                <th>Current job</th>
                 <th>Pool</th>
                 <th className={table.wide}>Labels</th>
                 <th>Last seen</th>
-                {user.is_admin ? <th className={table.actionCol} /> : null}
+                {runners.some(canManage) ? <th className={table.actionCol} /> : null}
               </tr>
             </thead>
             <tbody>
@@ -225,6 +242,27 @@ export function RunnersPage() {
                     <td className={styles.name}>{r.name}</td>
                     <td>
                       <StatusBadge status={tone}>{label}</StatusBadge>
+                    </td>
+                    <td>
+                      <span className={styles.version}>
+                        <span className="mono">{r.version || "unknown"}</span>
+                        {r.requested_action ? (
+                          <span className={table.muted}>{r.requested_action === "update" ? "Update queued" : "Restart queued"}</span>
+                        ) : outdated(r) ? (
+                          <Tag tone="warning" title={`The server runs ${serverVersion}.`}>
+                            Outdated
+                          </Tag>
+                        ) : null}
+                      </span>
+                    </td>
+                    <td>
+                      {r.current_job ? (
+                        <Link className={table.nowrap} to={`/pipelines/runs/${r.current_job.run_id}`}>
+                          {r.current_job.project_name} #{r.current_job.run_number} · {r.current_job.name}
+                        </Link>
+                      ) : (
+                        <span className={table.muted}>None</span>
+                      )}
                     </td>
                     <td>
                       {r.untrusted ? (
@@ -239,13 +277,31 @@ export function RunnersPage() {
                     <td className={styles.seen} title={r.last_heartbeat_at ? formatTime(r.last_heartbeat_at) : "No heartbeat yet"}>
                       {formatAge(heartbeatAgeMs(r.last_heartbeat_at, now))}
                     </td>
-                    {user.is_admin ? (
+                    {runners.some(canManage) ? (
                       <td className={table.actionCol}>
-                        {label === "Offline" ? (
+                        {!canManage(r) ? null : label === "Offline" && user.is_admin ? (
                           <HoldToConfirm size="sm" doneLabel="Removed" onConfirm={() => void removeRunner(r)}>
                             Hold to remove
                           </HoldToConfirm>
-                        ) : null}
+                        ) : (
+                          <Menu
+                            label={`Actions for ${r.name}`}
+                            placement="bottom-end"
+                            triggerClassName={table.rowMenu}
+                            trigger={<Icon name="more" />}
+                            items={[
+                              ...(r.version
+                                ? [
+                                    { id: "update", label: "Update", icon: <Icon name="download" />, hint: r.current_job ? "After this job" : undefined, onSelect: () => void act(r, "update") },
+                                    { id: "restart", label: "Restart", icon: <Icon name="rotate" />, hint: r.current_job ? "After this job" : undefined, onSelect: () => void act(r, "restart") },
+                                  ]
+                                : [{ type: "label" as const, id: "legacy", label: "Reinstall once to enable updates" }]),
+                              r.drained
+                                ? { id: "resume", label: "Resume", icon: <Icon name="play" />, onSelect: () => void act(r, "resume") }
+                                : { id: "drain", label: "Drain", icon: <Icon name="pause" />, hint: "No new jobs", onSelect: () => void act(r, "drain") },
+                            ]}
+                          />
+                        )}
                       </td>
                     ) : null}
                   </tr>

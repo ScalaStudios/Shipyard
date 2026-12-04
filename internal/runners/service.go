@@ -25,7 +25,25 @@ type Runner struct {
 	Drained         bool       `json:"drained"`
 	Untrusted       bool       `json:"untrusted"`
 	CreatedAt       time.Time  `json:"created_at"`
+	Version         string     `json:"version"`
+	Platform        string     `json:"platform"`
+	RequestedAction string     `json:"requested_action,omitempty"`
+	CurrentJob      *RunnerJob `json:"current_job,omitempty"`
 }
+
+type RunnerJob struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	RunID       string `json:"run_id"`
+	RunNumber   int64  `json:"run_number"`
+	ProjectName string `json:"project_name"`
+	ProjectID   string `json:"-"`
+}
+
+const (
+	ActionUpdate  = "update"
+	ActionRestart = "restart"
+)
 
 type LeaseJob struct {
 	ID           string            `json:"id"`
@@ -210,15 +228,56 @@ func (s *Service) RunnerFromToken(ctx context.Context, token string) (Runner, er
 	return r, err
 }
 
-func (s *Service) Heartbeat(ctx context.Context, runnerID string, labels []string) error {
-	_, err := s.pool.Exec(ctx, `
-		UPDATE runners
+func (s *Service) Heartbeat(ctx context.Context, runnerID string, labels []string, version, platform string) (string, error) {
+	var action string
+	err := s.pool.QueryRow(ctx, `
+		UPDATE runners n
 		SET last_heartbeat_at = now(),
-		    status = CASE WHEN drained THEN 'draining' WHEN status = 'busy' THEN 'busy' ELSE 'idle' END,
-		    labels = CASE WHEN cardinality($2::text[]) > 0 THEN $2::text[] ELSE labels END
+		    status = CASE WHEN n.drained THEN 'draining' WHEN n.status = 'busy' THEN 'busy' ELSE 'idle' END,
+		    labels = CASE WHEN cardinality($2::text[]) > 0 THEN $2::text[] ELSE n.labels END,
+		    version = CASE WHEN $3 <> '' THEN $3 ELSE n.version END,
+		    platform = CASE WHEN $4 <> '' THEN $4 ELSE n.platform END,
+		    requested_action = CASE WHEN $3 <> '' THEN '' ELSE n.requested_action END
+		FROM runners o
+		WHERE n.id = $1 AND o.id = n.id
+		RETURNING CASE WHEN $3 <> '' THEN o.requested_action ELSE '' END
+	`, runnerID, lowerLabels(labels), version, platform).Scan(&action)
+	return action, err
+}
+
+func (s *Service) RequestAction(ctx context.Context, id, action string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE runners SET requested_action = $2 WHERE id = $1`, id, action)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return identity.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) SetDrained(ctx context.Context, id string, drained bool) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE runners SET drained = $2,
+		    status = CASE WHEN $2 THEN 'draining' WHEN status = 'draining' THEN 'idle' ELSE status END
 		WHERE id = $1
-	`, runnerID, lowerLabels(labels))
-	return err
+	`, id, drained)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return identity.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) Get(ctx context.Context, id string) (Runner, error) {
+	var r Runner
+	err := s.pool.QueryRow(ctx, `SELECT id, COALESCE(organization_id::text, ''), name FROM runners WHERE id::text = $1`, id).Scan(&r.ID, &r.OrganizationID, &r.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Runner{}, identity.ErrNotFound
+	}
+	return r, err
 }
 
 func (s *Service) Delete(ctx context.Context, id string) error {
@@ -248,8 +307,15 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 
 func (s *Service) List(ctx context.Context) ([]Runner, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, untrusted, created_at
-		FROM runners ORDER BY name
+		SELECT ru.id, COALESCE(ru.organization_id::text, ''), ru.name, ru.labels, ru.capabilities, ru.status, ru.last_heartbeat_at, ru.drained, ru.untrusted, ru.created_at,
+			ru.version, ru.platform, ru.requested_action, cj.id::text, cj.name, cj.run_id::text, cj.number, cj.project_name, cj.project_id::text
+		FROM runners ru
+		LEFT JOIN LATERAL (
+			SELECT j.id, j.name, j.run_id, r.number, p.name AS project_name, p.id AS project_id
+			FROM jobs j JOIN pipeline_runs r ON r.id = j.run_id JOIN projects p ON p.id = r.project_id
+			WHERE j.runner_id = ru.id AND j.status IN ('leased','running')
+			ORDER BY j.started_at DESC LIMIT 1
+		) cj ON true ORDER BY ru.name
 	`)
 	if err != nil {
 		return nil, err
@@ -263,10 +329,17 @@ func (s *Service) ListForOrgs(ctx context.Context, orgIDs []string) ([]Runner, e
 		orgIDs = []string{}
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, COALESCE(organization_id::text, ''), name, labels, capabilities, status, last_heartbeat_at, drained, untrusted, created_at
-		FROM runners
-		WHERE organization_id IS NULL OR organization_id::text = ANY($1)
-		ORDER BY name
+		SELECT ru.id, COALESCE(ru.organization_id::text, ''), ru.name, ru.labels, ru.capabilities, ru.status, ru.last_heartbeat_at, ru.drained, ru.untrusted, ru.created_at,
+			ru.version, ru.platform, ru.requested_action, cj.id::text, cj.name, cj.run_id::text, cj.number, cj.project_name, cj.project_id::text
+		FROM runners ru
+		LEFT JOIN LATERAL (
+			SELECT j.id, j.name, j.run_id, r.number, p.name AS project_name, p.id AS project_id
+			FROM jobs j JOIN pipeline_runs r ON r.id = j.run_id JOIN projects p ON p.id = r.project_id
+			WHERE j.runner_id = ru.id AND j.status IN ('leased','running')
+			ORDER BY j.started_at DESC LIMIT 1
+		) cj ON true
+		WHERE ru.organization_id IS NULL OR ru.organization_id::text = ANY($1)
+		ORDER BY ru.name
 	`, orgIDs)
 	if err != nil {
 		return nil, err
@@ -279,8 +352,14 @@ func scanRunners(rows pgx.Rows) ([]Runner, error) {
 	var out []Runner
 	for rows.Next() {
 		var r Runner
-		if err := rows.Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.Untrusted, &r.CreatedAt); err != nil {
+		var jobID, jobName, runID, projectName, projectID *string
+		var runNumber *int64
+		if err := rows.Scan(&r.ID, &r.OrganizationID, &r.Name, &r.Labels, &r.Capabilities, &r.Status, &r.LastHeartbeatAt, &r.Drained, &r.Untrusted, &r.CreatedAt,
+			&r.Version, &r.Platform, &r.RequestedAction, &jobID, &jobName, &runID, &runNumber, &projectName, &projectID); err != nil {
 			return nil, err
+		}
+		if jobID != nil {
+			r.CurrentJob = &RunnerJob{ID: *jobID, Name: *jobName, RunID: *runID, RunNumber: *runNumber, ProjectName: *projectName, ProjectID: *projectID}
 		}
 		out = append(out, r)
 	}

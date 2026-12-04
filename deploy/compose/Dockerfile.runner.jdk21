@@ -3,7 +3,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /out/shipyard-runner ./cmd/shipyard-runner
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -ldflags "-X git.lunarlabs.dev/Shipyard/shipyard/internal/version.Version=${VERSION}" -o /out/shipyard-runner ./cmd/shipyard-runner
 
 FROM eclipse-temurin:21-jdk-jammy
 RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates git curl fontconfig fonts-dejavu-core && rm -rf /var/lib/apt/lists/*

@@ -29,6 +29,7 @@ import (
 
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/buildkit"
 	"git.lunarlabs.dev/Shipyard/shipyard/internal/secrets/mask"
+	"git.lunarlabs.dev/Shipyard/shipyard/internal/version"
 )
 
 var (
@@ -39,10 +40,18 @@ var (
 )
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "-version" || os.Args[1] == "--version") {
+		fmt.Println(version.Version)
+		return
+	}
+	if exe, err := os.Executable(); err == nil {
+		_ = os.Remove(exe + ".old")
+	}
 	if err := hardenProcess(); err != nil {
 		fatal("could not protect the runner process: " + err.Error())
 	}
 	serverURL := envOr("SHIPYARD_URL", "http://127.0.0.1:8080")
+	tokenFromEnv := os.Getenv("SHIPYARD_RUNNER_TOKEN") != ""
 	token, regToken, tokenFile := runnerCredentials()
 	name := envOr("SHIPYARD_RUNNER_NAME", hostname())
 	rawLabels := envOr("SHIPYARD_RUNNER_LABELS", runtime.GOOS)
@@ -91,6 +100,8 @@ func main() {
 		fmt.Println("registered runner")
 	}
 
+	fmt.Printf("shipyard-runner %s (%s) polling %s\n", version.Version, platform(), serverURL)
+	updates := &updater{serverURL: serverURL, token: token, tokenFile: tokenFile, tokenFromEnv: tokenFromEnv, auto: os.Getenv("SHIPYARD_RUNNER_AUTO_UPDATE") != "false"}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -98,7 +109,7 @@ func main() {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = postJSON(client, serverURL+"/api/v1/runner/heartbeat", token, map[string]any{"labels": labels})
+			updates.handle(heartbeat(client, serverURL, token, labels))
 			job, ok := leaseJob(client, serverURL, token)
 			if !ok {
 				continue
