@@ -41,7 +41,7 @@ The script will:
 
 ```bash
 cp .env.example .env
-# edit SHIPYARD_PUBLIC_URL, SHIPYARD_WEBHOOK_SECRET, SHIPYARD_SECRETS_KEY, …
+# edit SHIPYARD_PUBLIC_URL, SHIPYARD_SECRETS_KEY, …
 
 export PATH="$HOME/bin:$PATH"   # rootless Docker on Arch
 export DOCKER_HOST=unix:///run/user/$UID/docker.sock
@@ -157,7 +157,6 @@ Shipyard's peer is the ingress controller or proxy pod, so trust the pod CIDR (o
 | `SHIPYARD_DATABASE_URL` | Postgres DSN |
 | `SHIPYARD_PUBLIC_URL` | Links in bot comments + Discord embeds |
 | `SHIPYARD_API_URL` | API origin embedded in runner `curl \| bash` install scripts |
-| `SHIPYARD_WEBHOOK_SECRET` | Global webhook HMAC / shared secret fallback |
 | `SHIPYARD_SECRETS_KEY` | Base64 32-byte key for encrypted secrets |
 | `SHIPYARD_ALLOW_REGISTER` | Open registration (otherwise first-user only) |
 | `SHIPYARD_TRUSTED_PROXIES` | Proxies allowed to report the client IP; see [Client IP and trusted proxies](#client-ip-and-trusted-proxies) |
@@ -170,7 +169,7 @@ See `.env.example` for the full list.
 ## Production notes
 
 - Put Postgres on a volume; back it up
-- Set strong `SHIPYARD_SECRETS_KEY` and `SHIPYARD_WEBHOOK_SECRET`
+- Set a strong `SHIPYARD_SECRETS_KEY`
 - Set `SHIPYARD_ALLOW_REGISTER=false` after bootstrap
 - Prefer filesystem or S3 for blobs (`SHIPYARD_STORAGE_BACKEND`)
 - Run at least one runner with labels matching your jobs

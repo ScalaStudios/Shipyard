@@ -47,7 +47,6 @@ services:
       SHIPYARD_PUBLIC_URL: https://${SHIPYARD_DOMAIN}
       SHIPYARD_API_URL: https://${SHIPYARD_DOMAIN}
       SHIPYARD_SECRETS_KEY: ${SHIPYARD_SECRETS_KEY:?generate a base64 32-byte key}
-      SHIPYARD_WEBHOOK_SECRET: ${SHIPYARD_WEBHOOK_SECRET:-}
     volumes:
       - shipyard_blobs:/data/blobs
     depends_on:

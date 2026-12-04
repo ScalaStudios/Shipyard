@@ -82,9 +82,8 @@ write_env() {
     return
   fi
   log "Writing .env"
-  local secrets webhook
+  local secrets
   secrets="$(rand_b64_32)"
-  webhook="$(rand_b64_32)"
   if [[ -z "$PUBLIC_URL" ]]; then
     if [[ "$DOMAIN" == "localhost" || "$DOMAIN" == "127.0.0.1" ]]; then
       PUBLIC_URL="http://127.0.0.1:5173"
@@ -103,10 +102,9 @@ SHIPYARD_ALLOW_REGISTER=true
 SHIPYARD_SESSION_TTL=168h
 SHIPYARD_PUBLIC_URL=${PUBLIC_URL}
 SHIPYARD_SECRETS_KEY=${secrets}
-SHIPYARD_WEBHOOK_SECRET=${webhook}
 SHIPYARD_DOMAIN=${DOMAIN}
 EOF
-  log "Generated SHIPYARD_SECRETS_KEY and SHIPYARD_WEBHOOK_SECRET"
+  log "Generated SHIPYARD_SECRETS_KEY"
 }
 
 start_compose() {

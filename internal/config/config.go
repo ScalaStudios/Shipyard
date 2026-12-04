@@ -29,7 +29,6 @@ type Config struct {
 	SessionTTL           time.Duration
 	NodeID               string
 	SecretsKey           string
-	WebhookSecret        string
 	PublicURL            string
 	APIURL               string
 	OIDCIssuer           string
@@ -63,7 +62,6 @@ func Load() (Config, error) {
 		SessionTTL:           envDuration("SHIPYARD_SESSION_TTL", 7*24*time.Hour),
 		NodeID:               envOr("SHIPYARD_NODE_ID", ""),
 		SecretsKey:           os.Getenv("SHIPYARD_SECRETS_KEY"),
-		WebhookSecret:        os.Getenv("SHIPYARD_WEBHOOK_SECRET"),
 		PublicURL:            envOr("SHIPYARD_PUBLIC_URL", "http://127.0.0.1:5173"),
 		APIURL:               envOr("SHIPYARD_API_URL", "http://127.0.0.1:8080"),
 		OIDCIssuer:           os.Getenv("SHIPYARD_OIDC_ISSUER"),

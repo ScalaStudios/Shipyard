@@ -37,13 +37,6 @@ const FIELDS: Field[] = [
     boolean: true,
   },
   {
-    key: "webhook_secret",
-    label: "Default webhook secret",
-    hint: "Fallback secret used to verify incoming forge webhooks when a connection has none of its own.",
-    secret: true,
-    placeholder: "A long random string",
-  },
-  {
     key: "egress.private_allowlist",
     label: "Private network allowlist",
     hint: "Private or internal destinations that forge connections, the GitHub App and sign-in providers may reach. One CIDR, IP address or hostname per line. Plain http is accepted only for hosts listed here.",

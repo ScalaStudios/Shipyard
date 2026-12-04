@@ -89,7 +89,6 @@ func main() {
 		SessionTTL:     cfg.SessionTTL,
 		NodeID:         cfg.NodeID,
 		SecretsKey:     cfg.SecretsKey,
-		WebhookSecret:  cfg.WebhookSecret,
 		PublicURL:      cfg.PublicURL,
 		APIURL:         cfg.APIURL,
 		OIDC:           cfg.OIDCProviders,

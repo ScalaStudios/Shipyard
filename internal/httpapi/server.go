@@ -38,7 +38,6 @@ type Options struct {
 	SessionTTL     time.Duration
 	NodeID         string
 	SecretsKey     string
-	WebhookSecret  string
 	PublicURL      string
 	APIURL         string
 	OIDC           []oidc.ProviderConfig

@@ -25,11 +25,8 @@ const (
 	KeyPublicURL     = "public_url"
 	KeyAPIURL        = "api_url"
 	KeyAllowRegister = "allow_register"
-	KeyWebhookSecret = "webhook_secret"
 	KeyEgressAllow   = "egress.private_allowlist"
 )
-
-var SecretKeys = map[string]bool{KeyWebhookSecret: true}
 
 var settingKeyPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9_.]{0,78}[a-z0-9])?$`)
 
@@ -196,7 +193,6 @@ func (s *Service) Set(ctx context.Context, key, value string, isSecret bool, act
 			return fmt.Errorf("%w: %v", identity.ErrInvalidInput, err)
 		}
 	}
-	isSecret = isSecret || SecretKeys[key]
 	stored := value
 	if isSecret {
 		sealed, err := s.secrets.SealString(value)
