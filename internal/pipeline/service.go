@@ -395,6 +395,14 @@ func (s *Service) SupersededOnCommit(ctx context.Context, runID string) bool {
 	return newer
 }
 
+func (s *Service) ClaimFinishNotification(ctx context.Context, runID string) bool {
+	ct, err := s.pool.Exec(ctx, `
+		UPDATE pipeline_runs SET finish_notified_at = now()
+		WHERE id = $1 AND finish_notified_at IS NULL AND status IN ('succeeded','failed','canceled')
+	`, runID)
+	return err == nil && ct.RowsAffected() == 1
+}
+
 func (s *Service) SupersededInGroup(ctx context.Context, runID string) bool {
 	var newer bool
 	_ = s.pool.QueryRow(ctx, `

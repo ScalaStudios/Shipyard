@@ -102,7 +102,7 @@ func TestConcurrencyCancelsOlderRunsInGroup(t *testing.T) {
 	}
 }
 
-func TestSupersededRunPostsNeutralStatus(t *testing.T) {
+func TestRunFinishedNotifiesOnceAndSupersededIsNeutral(t *testing.T) {
 	ctx := context.Background()
 	s, id := newDBTestServer(t)
 	if err := s.settings.Set(ctx, settings.KeyEgressAllow, "127.0.0.1", false, ""); err != nil {
@@ -174,6 +174,7 @@ func TestSupersededRunPostsNeutralStatus(t *testing.T) {
 	if err := s.pipelines.CancelRun(ctx, project.ID, lone.ID); err != nil {
 		t.Fatal(err)
 	}
+	s.maybeNotifyRunFinished(lone.ID)
 	s.maybeNotifyRunFinished(lone.ID)
 	if got, n := reset(); got != "error:Run #1 canceled" || n != 1 {
 		t.Fatalf("canceled run notified %q with %d comments, want one status and one comment", got, n)

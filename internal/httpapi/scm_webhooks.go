@@ -393,6 +393,9 @@ func (s *Server) maybeNotifyRunFinished(runID string) {
 	if info.Status != "succeeded" && info.Status != "failed" && info.Status != "canceled" {
 		return
 	}
+	if !s.pipelines.ClaimFinishNotification(ctx, info.RunID) {
+		return
+	}
 	public := s.publicURL(ctx)
 	runURL := info.TargetURL
 	if runURL == "" {
