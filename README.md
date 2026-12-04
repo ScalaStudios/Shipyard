@@ -27,7 +27,7 @@ Most teams glue this path together from four or five separate tools. Shipyard is
 > **Status: alpha.** It runs real pipelines against real forges today, and the schema and HTTP API are still moving. Pin a commit if you deploy it.
 
 <p align="center">
-  <img src="docs/screenshots/overview.jpg" alt="Project overview with runner capacity and recent runs" width="900" />
+  <img src="docs/screenshots/overview.jpg" alt="Overview with recent runs, failed runs and the runner fleet" width="900" />
 </p>
 
 ## Try the demo
@@ -53,7 +53,7 @@ The demo uses a throwaway encryption key and a well-known password. Do not expos
 | Area | What you get |
 |---|---|
 | **Pipelines** | YAML pipelines, dependency graph, jobs, steps, live logs, cancellation |
-| **Runners** | Distributed runners with labels, heartbeats, leases and one-command install |
+| **Runners** | Distributed runners with labels, heartbeats, leases, one-command install, and updates pushed from the server |
 | **Forge import** | Bring a whole org in at once — PAT, user OAuth, or a GitHub App install |
 | **Artifacts** | Content-addressed storage on filesystem or S3 |
 | **Packages** | npm and Maven repositories, with `maven-metadata.xml` generation and optional public repositories for anonymous downloads. Known limit: Maven `-SNAPSHOT` versions don't resolve yet, because version-level metadata isn't served |
@@ -69,12 +69,12 @@ Credentials — forge tokens, OAuth client secrets, GitHub App keys, webhook sec
 
 | | |
 |---|---|
-| <img src="docs/screenshots/run-detail.jpg" alt="Run detail" /> | <img src="docs/screenshots/pipelines.jpg" alt="Pipeline definitions" /> |
-| **Run detail** — jobs, per-job logs and status, updated while the run is live. | **Pipelines** — edit the YAML in place, trigger a run, jump into its logs. |
-| <img src="docs/screenshots/runners.jpg" alt="Runner fleet" /> | <img src="docs/screenshots/registry.jpg" alt="Package and OCI repositories" /> |
-| **Runners** — fleet health, heartbeats and labels, plus a one-command install. | **Registry** — npm and Maven repositories alongside OCI image tags. |
-| <img src="docs/screenshots/deployments.jpg" alt="Environments and deployments" /> | <img src="docs/screenshots/settings.jpg" alt="Instance settings" /> |
-| **Deployments** — promote a release into an environment. | **Settings** — instance configuration in the database, no restart needed. |
+| <img src="docs/screenshots/run-detail.jpg" alt="A successful run with its job graph and build log" /> | <img src="docs/screenshots/run-failed.jpg" alt="A failed run with the failing log line highlighted" /> |
+| **Run** — the job graph, with each job's log streamed while it runs. | **Failed run** — the failing job and log line are shown above the log. |
+| <img src="docs/screenshots/pipelines.jpg" alt="Pipeline definitions and recent runs" /> | <img src="docs/screenshots/runners.jpg" alt="Runner fleet" /> |
+| **Pipelines** — definitions and runs for the selected project. | **Runners** — status, version and current job, with update, restart and drain actions. |
+| <img src="docs/screenshots/registry.jpg" alt="Package repositories" /> | <img src="docs/screenshots/settings.jpg" alt="Instance settings" /> |
+| **Registry** — Maven, npm and OCI repositories per project. | **Instance** — settings stored in the database override environment variables. |
 
 ## Quick start
 
