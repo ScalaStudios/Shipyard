@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Button, EmptyState, Panel, StatusBadge } from "@shipyard/ui";
+import { Alert, Button, Dialog, EmptyState, HoldToConfirm, Panel, Tag } from "@shipyard/ui";
 import { AvatarControls } from "../../components/AvatarControls";
 import table from "../../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../../components/FormField";
@@ -9,6 +9,7 @@ import { TableSkeleton } from "../../components/TableSkeleton";
 import { UserIdentity } from "../../components/UserIdentity";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { api, User } from "../../api";
+import { errorText } from "../../lib/format";
 import { usePageTitle } from "../../lib/usePageTitle";
 import styles from "./UserDetailPage.module.css";
 
@@ -24,7 +25,8 @@ export function UserDetailPage() {
   const [password, setPassword] = useState("");
   const [avatarVersion, setAvatarVersion] = useState(0);
   const [hasAvatar, setHasAvatar] = useState(false);
-  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+  const [adminDialog, setAdminDialog] = useState(false);
+  const [adminError, setAdminError] = useState("");
   const [busy, setBusy] = useState(false);
 
   usePageTitle(target ? target.username : "User");
@@ -74,11 +76,13 @@ export function UserDetailPage() {
   async function toggleAdmin() {
     if (!target) return;
     setBusy(true);
+    setAdminError("");
     try {
       await api.setInstanceAdmin(target.id, !target.is_admin);
+      setAdminDialog(false);
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "failed to update admin access");
+      setAdminError(errorText(err, "Admin access could not be changed."));
     } finally {
       setBusy(false);
     }
@@ -86,14 +90,9 @@ export function UserDetailPage() {
 
   async function setActive(active: boolean) {
     if (!target) return;
-    if (!active && !confirmDeactivate) {
-      setConfirmDeactivate(true);
-      return;
-    }
     setBusy(true);
     try {
       await api.setUserActive(target.id, active);
-      setConfirmDeactivate(false);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to update account status");
@@ -145,9 +144,13 @@ export function UserDetailPage() {
                 onStatus={setHasAvatar}
               />
               <div className={styles.badges}>
-                {target.is_admin ? <StatusBadge status="info">Admin</StatusBadge> : null}
-                {!target.is_active ? <StatusBadge status="warning">Deactivated</StatusBadge> : null}
-                {self ? <StatusBadge status="neutral">You</StatusBadge> : null}
+                {target.is_admin ? <Tag>Instance admin</Tag> : null}
+                {!target.is_active ? (
+                  <Tag icon="lock" tone="warning">
+                    Deactivated
+                  </Tag>
+                ) : null}
+                {self ? <Tag>You</Tag> : null}
               </div>
             </div>
           </Panel>
@@ -229,40 +232,61 @@ export function UserDetailPage() {
 
           {self ? null : (
             <Panel title="Access">
-              <div className={styles.actions}>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="compact"
-                  disabled={busy}
-                  onClick={() => void toggleAdmin()}
-                >
-                  {target.is_admin ? "Revoke admin" : "Make admin"}
-                </Button>
-                {target.is_active ? (
-                  <Button
-                    type="button"
-                    variant={confirmDeactivate ? "destructive" : "secondary"}
-                    size="compact"
-                    disabled={busy}
-                    onClick={() => void setActive(false)}
-                  >
-                    {confirmDeactivate ? "Confirm deactivate" : "Deactivate"}
+              <div className={styles.access}>
+                <div className={styles.accessRow}>
+                  <div className={styles.accessCopy}>
+                    <strong>Instance admin</strong>
+                    <span>{target.is_admin ? "Has admin access." : "No admin access."} Admins manage every account, sign-in providers and instance settings.</span>
+                  </div>
+                  <Button type="button" variant="secondary" size="compact" disabled={busy} onClick={() => { setAdminError(""); setAdminDialog(true); }}>
+                    {target.is_admin ? "Revoke admin…" : "Make admin…"}
                   </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="compact"
-                    disabled={busy}
-                    onClick={() => void setActive(true)}
-                  >
-                    Reactivate
-                  </Button>
-                )}
+                </div>
+                <div className={styles.accessRow}>
+                  <div className={styles.accessCopy}>
+                    <strong>{target.is_active ? "Deactivate account" : "Account deactivated"}</strong>
+                    <span>
+                      {target.is_active
+                        ? "Signs them out everywhere, stops their access tokens working and blocks sign-in. Memberships are kept."
+                        : "They can't sign in and their access tokens are refused. Reactivating restores tokens that haven't expired."}
+                    </span>
+                  </div>
+                  {target.is_active ? (
+                    <HoldToConfirm size="sm" doneLabel="Deactivated" disabled={busy} onConfirm={() => void setActive(false)}>
+                      Hold to deactivate
+                    </HoldToConfirm>
+                  ) : (
+                    <Button type="button" variant="secondary" size="compact" loading={busy} onClick={() => void setActive(true)}>
+                      Reactivate
+                    </Button>
+                  )}
+                </div>
               </div>
             </Panel>
           )}
+
+          <Dialog
+            open={adminDialog}
+            onClose={() => setAdminDialog(false)}
+            title={target.is_admin ? `Revoke admin access for ${target.display_name || target.username}?` : `Make ${target.display_name || target.username} an instance admin?`}
+            description={
+              target.is_admin
+                ? "They keep their organization roles but can no longer manage accounts, sign-in providers or instance settings."
+                : "They can manage every account, including other admins, and change sign-in providers and instance settings."
+            }
+            actions={
+              <>
+                <Button type="button" variant="ghost" onClick={() => setAdminDialog(false)}>
+                  Cancel
+                </Button>
+                <Button type="button" variant={target.is_admin ? "destructive" : "primary"} loading={busy} onClick={() => void toggleAdmin()}>
+                  {target.is_admin ? "Revoke admin" : "Make admin"}
+                </Button>
+              </>
+            }
+          >
+            {adminError ? <Alert>{adminError}</Alert> : null}
+          </Dialog>
         </>
       )}
     </div>

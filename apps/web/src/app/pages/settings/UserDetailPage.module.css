@@ -6,10 +6,32 @@
   margin-left: auto;
 }
 
-.actions {
+.access {
+  display: grid;
+}
+
+.accessRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sy-space-2);
-  padding: var(--sy-space-4);
+  justify-content: space-between;
+  gap: var(--sy-space-3) var(--sy-space-4);
+  padding: var(--sy-space-3) var(--sy-space-4);
+  border-top: 1px solid var(--sy-color-border-default);
+}
+
+.accessRow:first-child {
+  border-top: 0;
+}
+
+.accessCopy {
+  display: grid;
+  gap: var(--sy-space-1);
+  min-width: 0;
+  flex: 1 1 320px;
+  font-size: var(--sy-text-sm-size);
+}
+
+.accessCopy span {
+  color: var(--sy-color-text-muted);
 }

@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, Panel, StatusBadge, HoldToConfirm, Select } from "@shipyard/ui";
+import { Alert, Button, Dialog, EmptyState, HoldToConfirm, Icon, Panel, Select, StatusBadge, Tag } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { PageHeader } from "../../components/PageHeader";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { api, AuthProvider, GitHubAppStatus, InstanceUser } from "../../api";
+import { errorText } from "../../lib/format";
 import { FormField, FormFooter, FormGrid, FormNote, FormSection, GridField } from "./SettingsForm";
 
 const KINDS = ["github", "gitlab", "forgejo", "gitea", "entra", "discord", "halo", "oidc"];
@@ -416,8 +417,11 @@ function GitHubAppPanel() {
 }
 
 function AdminsPanel() {
-  const { setError } = useWorkspace();
+  const { user: me, setError } = useWorkspace();
   const [users, setUsers] = useState<InstanceUser[]>([]);
+  const [pending, setPending] = useState<InstanceUser | null>(null);
+  const [pendingError, setPendingError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function refresh() {
     const res = await api.listInstanceAdmins();
@@ -428,12 +432,18 @@ function AdminsPanel() {
     void refresh().catch((err) => setError(err instanceof Error ? err.message : "failed to load users"));
   }, []);
 
-  async function toggle(user: InstanceUser) {
+  async function confirm() {
+    if (!pending) return;
+    setBusy(true);
+    setPendingError("");
     try {
-      await api.setInstanceAdmin(user.id, !user.is_admin);
+      await api.setInstanceAdmin(pending.id, !pending.is_admin);
+      setPending(null);
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "failed to update admin");
+      setPendingError(errorText(err, "Admin access could not be changed."));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -450,27 +460,55 @@ function AdminsPanel() {
           <tr>
             <th>User</th>
             <th>Email</th>
-            <th>Admin</th>
-            <th />
+            <th>Access</th>
+            <th className={table.actionCol} />
           </tr>
         </thead>
         <tbody>
           {users.map((u) => (
             <tr key={u.id}>
-              <td className="mono">{u.username}</td>
-              <td>{u.email}</td>
-              <td>
-                <StatusBadge status={u.is_admin ? "success" : "neutral"}>{u.is_admin ? "yes" : "no"}</StatusBadge>
+              <td className="mono">
+                {u.username} {u.id === me.id ? <Tag>You</Tag> : null}
               </td>
-              <td>
-                <Button type="button" variant="secondary" onClick={() => void toggle(u)}>
-                  {u.is_admin ? "Revoke" : "Grant"}
-                </Button>
+              <td>{u.email}</td>
+              <td>{u.is_admin ? <Tag>Admin</Tag> : <span className={table.muted}>Member</span>}</td>
+              <td className={table.actionCol}>
+                {u.id === me.id ? null : (
+                  <Button type="button" variant="secondary" size="compact" onClick={() => { setPendingError(""); setPending(u); }}>
+                    {u.is_admin ? "Revoke admin…" : "Make admin…"}
+                  </Button>
+                )}
               </td>
             </tr>
           ))}
         </tbody>
       </DataTable>
+      <p className={table.footnote}>
+        <Icon name="lock" />
+        You can't remove your own admin access. Another admin can.
+      </p>
+      <Dialog
+        open={!!pending}
+        onClose={() => setPending(null)}
+        title={pending?.is_admin ? `Revoke admin access for ${pending.username}?` : `Make ${pending?.username ?? ""} an instance admin?`}
+        description={
+          pending?.is_admin
+            ? "They keep their organization roles but can no longer manage accounts, sign-in providers or instance settings."
+            : "They can manage every account, including other admins, and change sign-in providers and instance settings."
+        }
+        actions={
+          <>
+            <Button type="button" variant="ghost" onClick={() => setPending(null)}>
+              Cancel
+            </Button>
+            <Button type="button" variant={pending?.is_admin ? "destructive" : "primary"} loading={busy} onClick={() => void confirm()}>
+              {pending?.is_admin ? "Revoke admin" : "Make admin"}
+            </Button>
+          </>
+        }
+      >
+        {pendingError ? <Alert>{pendingError}</Alert> : null}
+      </Dialog>
     </Panel>
   );
 }

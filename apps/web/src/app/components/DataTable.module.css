@@ -240,3 +240,12 @@ td.actionCol > div {
   color: var(--sy-color-text-muted);
   font-size: var(--sy-text-sm-size);
 }
+
+.exposed {
+  color: var(--sy-color-status-warning);
+}
+
+.exposed svg,
+.muted svg {
+  vertical-align: -3px;
+}

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, Icon, Panel, StatusBadge, Select } from "@shipyard/ui";
+import { Button, Dialog, EmptyState, Icon, Menu, Panel, Select } from "@shipyard/ui";
 import { CodeBlock } from "../components/CodeBlock";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
@@ -54,6 +54,7 @@ export function RegistryPage() {
   const [creatingPkg, setCreatingPkg] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toggling, setToggling] = useState("");
+  const [exposing, setExposing] = useState<OrgPackageRepo | null>(null);
   const [registryToken, setRegistryToken] = useState(() => sessionStorage.getItem("shipyard.registryToken") ?? "");
   const [tokens, setTokens] = useState<ApiToken[]>([]);
   const [revoking, setRevoking] = useState("");
@@ -155,11 +156,6 @@ export function RegistryPage() {
 
   async function toggleVisibility(repo: OrgPackageRepo) {
     if (!org) return;
-    if (
-      !repo.public &&
-      !window.confirm(`Anyone will be able to download every package in ${repo.name} without signing in. Continue?`)
-    )
-      return;
     setToggling(repo.id);
     try {
       await api.setPackageRepoPublic(org.id, repo.project_id, repo.id, !repo.public);
@@ -168,6 +164,7 @@ export function RegistryPage() {
       setError(err instanceof Error ? err.message : "failed to change repository visibility");
     } finally {
       setToggling("");
+      setExposing(null);
     }
   }
 
@@ -368,30 +365,36 @@ shipyardToken=${registryToken}`;
                   <tbody>
                     {packages.map((p) => (
                       <tr key={p.id}>
-                        <td className="mono">{p.name}</td>
+                        <td className="mono">
+                          <button type="button" className={table.rowButton} onClick={() => void openPackage(p)}>
+                            {p.name}
+                          </button>
+                        </td>
                         <td className={table.muted}>{p.project_name}</td>
                         <td className={table.muted}>{formatLabel(p.format)}</td>
                         <td>
-                          <StatusBadge status={p.public ? "warning" : "neutral"}>
-                            {p.public ? "Public" : "Private"}
-                          </StatusBadge>
+                          <span className={p.public ? table.exposed : table.muted}>
+                            <Icon name={p.public ? "globe" : "lock"} /> {p.public ? "Public" : "Private"}
+                          </span>
                         </td>
                         <td className={table.actionCol}>
-                          <div className={table.formRow}>
-                            {canManage ? (
-                              <Button
-                                variant="ghost"
-                                size="compact"
-                                loading={toggling === p.id}
-                                onClick={() => void toggleVisibility(p)}
-                              >
-                                {p.public ? "Make private" : "Make public"}
-                              </Button>
-                            ) : null}
-                            <Button variant="secondary" size="compact" onClick={() => void openPackage(p)}>
-                              Browse
-                            </Button>
-                          </div>
+                          <Menu
+                            label={`Actions for ${p.name}`}
+                            placement="bottom-end"
+                            triggerClassName={table.rowMenu}
+                            disabled={toggling === p.id}
+                            trigger={<Icon name="more" />}
+                            items={[
+                              { id: "browse", label: "Browse packages", icon: <Icon name="registry" />, onSelect: () => void openPackage(p) },
+                              ...(canManage
+                                ? [
+                                    p.public
+                                      ? { id: "private", label: "Make private", icon: <Icon name="lock" />, onSelect: () => void toggleVisibility(p) }
+                                      : { id: "public", label: "Make public…", icon: <Icon name="globe" />, danger: true, onSelect: () => setExposing(p) },
+                                  ]
+                                : []),
+                            ]}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -596,6 +599,24 @@ shipyardToken=${registryToken}`;
           )}
         </>
       )}
+      <Dialog
+        open={!!exposing}
+        onClose={() => setExposing(null)}
+        title={exposing ? `Make ${exposing.name} public?` : "Make public?"}
+        description={exposing ? `Anyone who can reach this instance can download every package in ${exposing.name}, without signing in.` : undefined}
+        actions={
+          exposing ? (
+            <>
+              <Button type="button" variant="ghost" onClick={() => setExposing(null)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="destructive" loading={toggling === exposing.id} onClick={() => void toggleVisibility(exposing)}>
+                Make public
+              </Button>
+            </>
+          ) : null
+        }
+      />
     </div>
   );
 }

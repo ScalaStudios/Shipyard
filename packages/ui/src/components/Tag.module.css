@@ -7,6 +7,7 @@
   border: 1px solid var(--sy-color-border-strong);
   border-radius: var(--sy-radius-tag);
   color: var(--sy-color-text-muted);
+  font-family: var(--sy-font-sans);
   font-size: 12px;
   line-height: 1;
   font-weight: 500;
