@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button, EmptyState, Panel, RunStatus, StatusBadge } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
@@ -24,6 +24,7 @@ function ageMs(value: string, now: number) {
 }
 
 export function OverviewPage() {
+  const navigate = useNavigate();
   usePageTitle("Overview");
   const { org, user, setError } = useWorkspace();
   const [runners, setRunners] = useState<Runner[]>([]);
@@ -133,7 +134,7 @@ export function OverviewPage() {
               </thead>
               <tbody>
                 {runs.slice(0, 15).map((run) => (
-                  <tr key={run.id}>
+                  <tr key={run.id} className={table.clickRow} onClick={() => navigate(`/pipelines/runs/${run.id}`)}>
                     <td>{run.project_name}</td>
                     <td className={`mono ${table.wide}`}>{run.pipeline_slug || "—"}</td>
                     <td className="mono">
@@ -200,7 +201,9 @@ export function OverviewPage() {
                   const alive = isRunnerAlive(runner, now);
                   return (
                     <li key={runner.id} className={styles.row}>
-                      <span className={styles.rowTitle}>{runner.name}</span>
+                      <Link className={`${styles.rowTitle} ${styles.rowLink}`} to="/runners">
+                        {runner.name}
+                      </Link>
                       <span className={`${styles.rowMeta} mono`}>{(runner.labels ?? []).join(", ") || "no labels"}</span>
                       <StatusBadge status={runStatus(alive ? runner.status : "offline")}>{alive ? runner.status : "offline"}</StatusBadge>
                     </li>

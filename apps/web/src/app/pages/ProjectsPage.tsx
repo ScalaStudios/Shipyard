@@ -188,7 +188,14 @@ export function ProjectsPage() {
                   </thead>
                   <tbody>
                     {filtered.map((p) => (
-                      <tr key={p.id}>
+                      <tr
+                        key={p.id}
+                        className={table.clickRow}
+                        onClick={() => {
+                          setProjectID(p.id);
+                          navigate("/pipelines");
+                        }}
+                      >
                         <td>
                           <Link to="/pipelines" className={table.nowrap} onClick={() => setProjectID(p.id)}>
                             {p.name}

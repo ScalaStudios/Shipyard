@@ -49,6 +49,15 @@
   border-top: 1px solid var(--sy-color-border-default);
 }
 
+.row:has(.rowLink) {
+  position: relative;
+  transition: background var(--sy-duration-fast) var(--sy-ease-out);
+}
+
+.row:has(.rowLink):hover {
+  background: var(--sy-color-bg-hover);
+}
+
 .rowTitle {
   font-size: var(--sy-text-sm-size);
   font-weight: 500;
@@ -59,8 +68,23 @@
   text-decoration: none;
 }
 
+.rowLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
 .rowLink:hover {
   text-decoration: underline;
+}
+
+.rowLink:focus-visible {
+  outline: none;
+}
+
+.row:has(.rowLink:focus-visible) {
+  outline: 2px solid var(--sy-color-focus-ring);
+  outline-offset: -2px;
 }
 
 .rowMeta {

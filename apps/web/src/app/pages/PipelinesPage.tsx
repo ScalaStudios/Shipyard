@@ -210,7 +210,7 @@ export function PipelinesPage() {
                 </thead>
                 <tbody>
                   {runs.map((run) => (
-                    <tr key={run.id}>
+                    <tr key={run.id} className={table.clickRow} onClick={() => navigate(`/pipelines/runs/${run.id}`)}>
                       <td className={`mono ${table.nowrap}`}>
                         <Link to={`/pipelines/runs/${run.id}`}>
                           {slugByID[run.pipeline_id] ?? "pipeline"} #{run.number}
