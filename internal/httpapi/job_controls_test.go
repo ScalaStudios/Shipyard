@@ -131,7 +131,6 @@ func TestJobFiltersSecretsAndConcurrency(t *testing.T) {
 		t.Fatalf("push job without a secrets list must get no secrets: %v", pushBuild.Secrets)
 	}
 	finish(pushBuild)
-	finish(lease())
 
 	deploy := lease()
 	if deploy == nil || deploy.Name != "deploy" || deploy.RunID != older.ID {
@@ -174,8 +173,9 @@ func TestJobFiltersSecretsAndConcurrency(t *testing.T) {
 	if code := post("/api/v1/runner/jobs/"+deploy.ID+"/artifacts?name=late", "text/plain", "x"); code != http.StatusForbidden {
 		t.Fatalf("upload after completion: got %d, want 403", code)
 	}
+	finish(lease())
 	next := lease()
-	if next == nil || next.RunID != newer.ID {
+	if next == nil || next.RunID != newer.ID || next.Name != "deploy" {
 		t.Fatalf("expected newer deploy after older finished, got %+v", next)
 	}
 }

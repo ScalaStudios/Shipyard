@@ -412,7 +412,7 @@ func (s *Service) LeaseNextJob(ctx context.Context, runner Runner, leaseTTL time
 		ORDER BY (
 			SELECT max(o.started_at) FROM jobs o JOIN pipeline_runs orun ON orun.id = o.run_id
 			WHERE orun.project_id = r.project_id AND o.started_at > now() - interval '1 day'
-		) NULLS FIRST, j.queued_at NULLS FIRST, j.created_at
+		) NULLS FIRST, r.created_at, r.id, j.queued_at NULLS FIRST, j.created_at
 		FOR UPDATE OF j SKIP LOCKED
 		LIMIT 1
 	`, runnerOrgID, lowerLabels(runner.Labels), untrusted).Scan(&job.ID, &job.RunID, &job.Name, &job.RunnerLabels, &orgID, &projectID, &group)
