@@ -182,9 +182,17 @@ function anchor(op: Operation) {
   return `op-${op.method.toLowerCase()}-${op.path.replace(/[^a-z0-9]+/gi, "-")}`;
 }
 
-function OperationView({ spec, op }: { spec: Spec; op: Operation }) {
-  const [lang, setLang] = useState("curl");
+function readLang() {
+  try {
+    return localStorage.getItem("shipyard.docs.lang") ?? "curl";
+  } catch {
+    return "curl";
+  }
+}
+
+function OperationView({ spec, op, picked, onPick }: { spec: Spec; op: Operation; picked: string; onPick: (lang: string) => void }) {
   const langs = LANGS.filter((l) => l.id !== "cli" || CLI[`${op.method} ${op.path}`]);
+  const lang = langs.some((l) => l.id === picked) ? picked : "curl";
   return (
     <section id={anchor(op)} className={styles.op}>
       <h3 className={styles.opTitle}>{op.summary}</h3>
@@ -252,7 +260,7 @@ function OperationView({ spec, op }: { spec: Spec; op: Operation }) {
           </table>
         </div>
         <div className={styles.examples}>
-          <Tabs tabs={langs} active={lang} onChange={setLang} />
+          <Tabs tabs={langs} active={lang} onChange={onPick} />
           <CodeBlock code={example(spec, op, lang)} language={lang === "js" ? "javascript" : lang === "python" ? "python" : "bash"} />
         </div>
       </div>
@@ -263,6 +271,16 @@ function OperationView({ spec, op }: { spec: Spec; op: Operation }) {
 export function DocsPage() {
   const query = useQuery({ queryKey: ["openapi"], queryFn: () => api.openapi() as Promise<Spec>, staleTime: Infinity });
   const [filter, setFilter] = useState("");
+  const [lang, setLang] = useState(readLang);
+
+  function pickLang(next: string) {
+    setLang(next);
+    try {
+      localStorage.setItem("shipyard.docs.lang", next);
+    } catch {
+      return;
+    }
+  }
   const spec = query.data;
   const ops = useMemo(() => (spec ? operations(spec) : []), [spec]);
   const needle = filter.trim().toLowerCase();
@@ -323,7 +341,7 @@ export function DocsPage() {
                 {visible
                   .filter((op) => op.tag === tag)
                   .map((op) => (
-                    <OperationView key={anchor(op)} spec={spec} op={op} />
+                    <OperationView key={anchor(op)} spec={spec} op={op} picked={lang} onPick={pickLang} />
                   ))}
               </div>
             ))}
