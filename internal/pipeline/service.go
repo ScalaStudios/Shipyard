@@ -45,6 +45,8 @@ type OrgRun struct {
 	ProjectSlug  string `json:"project_slug"`
 	ProjectName  string `json:"project_name"`
 	PipelineSlug string `json:"pipeline_slug"`
+	PipelineName string `json:"pipeline_name"`
+	TriggeredBy  string `json:"triggered_by,omitempty"`
 }
 
 type Job struct {
@@ -54,6 +56,7 @@ type Job struct {
 	Status       string     `json:"status"`
 	Needs        []string   `json:"needs"`
 	RunnerLabels []string   `json:"runner_labels"`
+	RunnerName   string     `json:"runner_name,omitempty"`
 	ErrorMessage string     `json:"error_message,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	StartedAt    *time.Time `json:"started_at,omitempty"`
@@ -340,14 +343,15 @@ func (s *Service) GetRunForOrg(ctx context.Context, orgID, runID string) (OrgRun
 	err := s.pool.QueryRow(ctx, `
 		SELECT r.id, r.pipeline_id, r.project_id, r.organization_id, r.number, r.status, r.trigger_type,
 		       r.git_ref, r.git_sha, r.error_message, r.created_at, r.started_at, r.finished_at,
-		       p.slug, p.name, COALESCE(d.slug, '')
+		       p.slug, p.name, COALESCE(d.slug, ''), COALESCE(d.name, ''), COALESCE(u.username, '')
 		FROM pipeline_runs r
 		JOIN projects p ON p.id = r.project_id
 		LEFT JOIN pipeline_definitions d ON d.id = r.pipeline_id
+		LEFT JOIN users u ON u.id = r.triggered_by
 		WHERE p.organization_id = $1 AND r.id::text = $2
 	`, orgID, runID).Scan(&r.ID, &r.PipelineID, &r.ProjectID, &r.OrganizationID, &r.Number, &r.Status, &r.TriggerType,
 		&r.GitRef, &r.GitSHA, &r.ErrorMessage, &r.CreatedAt, &r.StartedAt, &r.FinishedAt,
-		&r.ProjectSlug, &r.ProjectName, &r.PipelineSlug)
+		&r.ProjectSlug, &r.ProjectName, &r.PipelineSlug, &r.PipelineName, &r.TriggeredBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OrgRun{}, identity.ErrNotFound
 	}
@@ -382,8 +386,9 @@ func (s *Service) GetRun(ctx context.Context, projectID, runID string) (Run, err
 
 func (s *Service) ListJobs(ctx context.Context, runID string) ([]Job, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, run_id, name, status, needs, runner_labels, error_message, created_at, started_at, finished_at
-		FROM jobs WHERE run_id = $1 ORDER BY name
+		SELECT j.id, j.run_id, j.name, j.status, j.needs, j.runner_labels, COALESCE(rn.name, ''), j.error_message, j.created_at, j.started_at, j.finished_at
+		FROM jobs j LEFT JOIN runners rn ON rn.id = j.runner_id
+		WHERE j.run_id = $1 ORDER BY j.name
 	`, runID)
 	if err != nil {
 		return nil, err
@@ -392,7 +397,7 @@ func (s *Service) ListJobs(ctx context.Context, runID string) ([]Job, error) {
 	var out []Job
 	for rows.Next() {
 		var j Job
-		if err := rows.Scan(&j.ID, &j.RunID, &j.Name, &j.Status, &j.Needs, &j.RunnerLabels, &j.ErrorMessage, &j.CreatedAt, &j.StartedAt, &j.FinishedAt); err != nil {
+		if err := rows.Scan(&j.ID, &j.RunID, &j.Name, &j.Status, &j.Needs, &j.RunnerLabels, &j.RunnerName, &j.ErrorMessage, &j.CreatedAt, &j.StartedAt, &j.FinishedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, j)
