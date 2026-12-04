@@ -532,11 +532,10 @@ export const api = {
       repo_name: string;
       access_token?: string;
       bot_username?: string;
-      webhook_secret?: string;
       pipeline_slug?: string;
     },
   ) =>
-    request<{ connection: SCMConnection; webhook_url: string }>(
+    request<{ connection: SCMConnection; webhook_url: string; webhook_secret: string }>(
       `/api/v1/orgs/${orgID}/projects/${projectID}/scm/connections`,
       { method: "POST", body: JSON.stringify(payload) },
     ),
@@ -544,6 +543,11 @@ export const api = {
     request<{ status: string }>(`/api/v1/orgs/${orgID}/projects/${projectID}/scm/connections/${connectionID}`, {
       method: "DELETE",
     }),
+  rotateSCMWebhookSecret: (orgID: string, projectID: string, connectionID: string) =>
+    request<{ webhook_url: string; webhook_secret: string }>(
+      `/api/v1/orgs/${orgID}/projects/${projectID}/scm/connections/${connectionID}/webhook-secret`,
+      { method: "POST" },
+    ),
   listWebhookDeliveries: (orgID: string, projectID: string) =>
     request<{ deliveries: WebhookDelivery[] }>(`/api/v1/orgs/${orgID}/projects/${projectID}/webhooks/deliveries`),
 
