@@ -73,6 +73,7 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.pipelines.AdvanceRunGraph(r.Context(), run.ID)
+	s.notifySuperseded(run)
 	if conn, ok := s.leaseConnection(r.Context(), project.ID, ""); ok && run.GitSHA != "" {
 		runURL := fmt.Sprintf("%s/pipelines/runs/%s", s.publicURL(r.Context()), run.ID)
 		_ = s.scm.AttachRunSCM(r.Context(), run.ID, conn.ID, 0, "", runURL)
