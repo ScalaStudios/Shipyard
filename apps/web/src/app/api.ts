@@ -190,6 +190,7 @@ export type Environment = {
   slug: string;
   name: string;
   deploy_pipeline_slug?: string;
+  protected: boolean;
   created_at: string;
 };
 

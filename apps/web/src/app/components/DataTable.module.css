@@ -113,7 +113,7 @@ td.actionCol > div {
   padding: var(--sy-space-3) var(--sy-space-4);
 }
 
-.table td button:not(.rowButton) {
+.table td button:not(.rowButton):not(.rowMenu) {
   min-height: var(--sy-control-height-compact);
   padding-inline: var(--sy-space-4);
   font-size: 13px;
@@ -208,4 +208,35 @@ td.actionCol > div {
   .wide {
     display: none;
   }
+}
+
+.rowMenu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sy-control-height-compact);
+  height: var(--sy-control-height-compact);
+  padding: 0;
+  border: 0;
+  border-radius: var(--sy-radius-control);
+  background: transparent;
+  color: var(--sy-color-text-muted);
+  cursor: pointer;
+}
+
+.rowMenu:hover,
+.rowMenu[aria-expanded="true"] {
+  background: var(--sy-color-bg-hover);
+  color: var(--sy-color-text-primary);
+}
+
+.footnote {
+  display: flex;
+  align-items: center;
+  gap: var(--sy-space-2);
+  margin: 0;
+  padding: var(--sy-space-3) var(--sy-space-4);
+  border-top: 1px solid var(--sy-color-border-default);
+  color: var(--sy-color-text-muted);
+  font-size: var(--sy-text-sm-size);
 }

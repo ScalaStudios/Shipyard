@@ -163,3 +163,8 @@ export function formatDuration(start?: string | null, end?: string | null, now =
   if (m < 60) return `${m}m ${s % 60}s`;
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
+
+export function errorText(err: unknown, fallback: string): string {
+  const message = err instanceof Error ? err.message.replace(/ \(\d{3}\)$/, "") : fallback;
+  return message.charAt(0).toUpperCase() + message.slice(1);
+}
