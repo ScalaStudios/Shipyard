@@ -2,7 +2,6 @@ import {
   Maximize4,
   MinusCirlce,
   Global,
-  Check,
   TextalignJustifyleft,
   Activity,
   Add,
@@ -126,10 +125,9 @@ const ICONS = {
   forbidden: Forbidden2,
   minus: MinusCirlce,
   globe: Global,
-  check: Check,
 } satisfies Record<string, IconComponent>;
 
-export type IconName = keyof typeof ICONS;
+export type IconName = keyof typeof ICONS | "check";
 export type IconVariant = "Linear" | "Bold" | "Bulk" | "TwoTone";
 
 export type IconProps = {
@@ -141,17 +139,14 @@ export type IconProps = {
 };
 
 export function Icon({ name, size = 16, variant = "Linear", label, className }: IconProps) {
+  const a11y = { focusable: "false" as const, role: label ? "img" : undefined, "aria-label": label, "aria-hidden": label ? undefined : true };
+  if (name === "check") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...a11y}>
+        <path d="m5 12.5 4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
   const Glyph = ICONS[name];
-  return (
-    <Glyph
-      size={size}
-      variant={variant}
-      color="currentColor"
-      className={className}
-      focusable="false"
-      role={label ? "img" : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
-    />
-  );
+  return <Glyph size={size} variant={variant} color="currentColor" className={className} {...a11y} />;
 }
