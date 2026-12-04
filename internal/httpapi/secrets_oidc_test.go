@@ -222,3 +222,28 @@ func TestOIDCFirstUserIsNotInstanceAdmin(t *testing.T) {
 		t.Fatal("the first user, created by SSO, became an instance admin")
 	}
 }
+
+func TestListMyIdentitiesIsPersonalAndSessionOnly(t *testing.T) {
+	w := newAuthzWorld(t)
+	w.noErr(w.s.identity.LinkIdentity(w.ctx, w.dev.ID, "forge", "https://idp.test", "dev-"+w.id))
+	w.noErr(w.s.identity.LinkIdentity(w.ctx, w.victim.ID, "victim-idp", "https://idp.test", "victim-"+w.id))
+	if rec := w.call("", "GET", "/api/v1/me/identities", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", rec.Code)
+	}
+	if rec := w.call(w.token(w.dev, allPermissions(), []string{w.orgA.ID}, nil, nil), "GET", "/api/v1/me/identities", ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("fine-grained token: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := w.call(w.session(w.dev), "GET", "/api/v1/me/identities", "")
+	var out struct {
+		Identities []map[string]any `json:"identities"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
+	}
+	if len(out.Identities) != 1 || out.Identities[0]["provider"] != "forge" {
+		t.Fatalf("identities: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "dev-"+w.id) || strings.Contains(rec.Body.String(), "victim") {
+		t.Fatalf("leaked subject or another user's identity: %s", rec.Body.String())
+	}
+}

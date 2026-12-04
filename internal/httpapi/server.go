@@ -148,6 +148,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/me/sessions", s.requireAuth(s.handleListSessions))
 	s.mux.HandleFunc("DELETE /api/v1/me/sessions/{sessionID}", s.requireAuth(s.handleRevokeSession))
 	s.mux.HandleFunc("GET /api/v1/me/activity", s.requireAuth(s.handleMyActivity))
+	s.mux.HandleFunc("GET /api/v1/me/identities", s.requireAuth(s.handleListMyIdentities))
 	s.mux.HandleFunc("POST /api/v1/me/identities/{provider}", s.requireAuth(s.handleOIDCLinkStart))
 	s.mux.HandleFunc("GET /api/v1/access/permissions", s.requireAuth(s.handleListPermissions))
 	s.mux.HandleFunc("GET /api/v1/orgs/{orgID}/audit", s.requireAuth(s.handleOrgAudit))

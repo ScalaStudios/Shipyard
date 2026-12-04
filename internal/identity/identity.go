@@ -238,6 +238,28 @@ func (s *Service) EnsureOIDCUser(ctx context.Context, provider, issuer, subject,
 	return u, true, nil
 }
 
+type LinkedIdentity struct {
+	Provider  string    `json:"provider"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (s *Service) ListIdentities(ctx context.Context, userID string) ([]LinkedIdentity, error) {
+	rows, err := s.pool.Query(ctx, `SELECT provider, created_at FROM user_identities WHERE user_id = $1 ORDER BY provider, created_at`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LinkedIdentity{}
+	for rows.Next() {
+		var li LinkedIdentity
+		if err := rows.Scan(&li.Provider, &li.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, li)
+	}
+	return out, rows.Err()
+}
+
 func (s *Service) LinkIdentity(ctx context.Context, userID, provider, issuer, subject string) error {
 	if subject == "" {
 		return fmt.Errorf("%w: identity provider returned no subject", ErrInvalidInput)

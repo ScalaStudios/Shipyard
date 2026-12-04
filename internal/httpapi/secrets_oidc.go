@@ -152,6 +152,15 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, authURL, http.StatusFound)
 }
 
+func (s *Server) handleListMyIdentities(w http.ResponseWriter, r *http.Request) {
+	list, err := s.identity.ListIdentities(r.Context(), currentUser(r).ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"identities": list})
+}
+
 func (s *Server) handleOIDCLinkStart(w http.ResponseWriter, r *http.Request) {
 	if s.oidc == nil || !s.oidc.Enabled() {
 		writeError(w, http.StatusNotFound, "oidc not configured")

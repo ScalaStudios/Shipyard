@@ -435,6 +435,30 @@ paths:
           $ref: "#/components/responses/Status"
         "404":
           $ref: "#/components/responses/Error"
+  /api/v1/me/identities:
+    get:
+      tags:
+        - access
+      summary: List linked sign-in providers
+      description: Fine-grained access tokens are refused.
+      responses:
+        "200":
+          description: providers linked to the current user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  identities:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        provider:
+                          type: string
+                        created_at:
+                          type: string
+                          format: date-time
   /api/v1/me/activity:
     get:
       tags:
