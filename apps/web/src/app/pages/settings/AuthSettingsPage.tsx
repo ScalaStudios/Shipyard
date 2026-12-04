@@ -146,12 +146,12 @@ function ProviderSection({ purpose }: { purpose: (typeof PURPOSES)[number] }) {
                 <td className="mono">{p.client_id}</td>
                 <td>
                   <StatusBadge status={p.has_client_secret ? "success" : "warning"}>
-                    {p.has_client_secret ? "stored" : "missing"}
+                    {p.has_client_secret ? "Stored" : "Missing"}
                   </StatusBadge>
                 </td>
                 <td>
                   <StatusBadge status={p.enabled ? "success" : "neutral"}>
-                    {p.enabled ? "enabled" : "disabled"}
+                    {p.enabled ? "Enabled" : "Disabled"}
                   </StatusBadge>
                 </td>
                 <td>
@@ -309,7 +309,7 @@ function GitHubAppPanel() {
         title="GitHub App"
         meta={
           <StatusBadge status={status?.configured ? "success" : "neutral"}>
-            {status?.configured ? "configured" : "not set up"}
+            {status?.configured ? "Configured" : "Not set up"}
           </StatusBadge>
         }
       >

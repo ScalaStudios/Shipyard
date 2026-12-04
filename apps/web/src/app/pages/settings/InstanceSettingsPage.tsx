@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Button, Panel, StatusBadge, Select } from "@shipyard/ui";
+import { Button, Panel, Select } from "@shipyard/ui";
 import table from "../../components/DataTable.module.css";
 import { PageHeader } from "../../components/PageHeader";
 import { useWorkspace } from "../../context/WorkspaceContext";
@@ -123,11 +123,7 @@ export function InstanceSettingsPage() {
       <form onSubmit={save}>
         <Panel
           title="General"
-          meta={
-            <StatusBadge status={configured > 0 ? "success" : "neutral"}>
-              {configured} of {FIELDS.length} set
-            </StatusBadge>
-          }
+          count={`${configured} of ${FIELDS.length} set`}
         >
           <FormSection>
             {FIELDS.map((field) => (

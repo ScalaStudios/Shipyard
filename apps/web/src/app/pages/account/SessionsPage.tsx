@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, Panel, Tag } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { PageHeader } from "../../components/PageHeader";
@@ -40,7 +40,7 @@ export function SessionsPage() {
               {list.map((s) => (
                 <tr key={s.id}>
                   <td>
-                    {describeAgent(s.user_agent)} {s.current ? <StatusBadge status="success">This browser</StatusBadge> : null}
+                    {describeAgent(s.user_agent)} {s.current ? <Tag>This browser</Tag> : null}
                   </td>
                   <td className="mono">{s.ip || "—"}</td>
                   <td>{timeAgo(s.created_at)}</td>

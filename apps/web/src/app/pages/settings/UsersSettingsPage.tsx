@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Button, EmptyState, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, EmptyState, Panel, Tag } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../../components/FormField";
@@ -110,9 +110,9 @@ export function UsersSettingsPage() {
                     </td>
                     <td>
                       <div className={table.formRow}>
-                        {u.is_admin ? <StatusBadge status="info">Admin</StatusBadge> : null}
-                        {!u.is_active ? <StatusBadge status="warning">Deactivated</StatusBadge> : null}
-                        {self ? <StatusBadge status="neutral">You</StatusBadge> : null}
+                        {u.is_admin ? <Tag>Admin</Tag> : null}
+                        {!u.is_active ? <Tag icon="lock" tone="warning">Deactivated</Tag> : null}
+                        {self ? <Tag>You</Tag> : null}
                       </div>
                     </td>
                     <td className={table.muted}>{formatTime(u.created_at)}</td>

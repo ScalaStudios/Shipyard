@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, EmptyState, Panel, Tag } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { PageHeader } from "../../components/PageHeader";
@@ -64,7 +64,8 @@ export function SecretsSettingsPage() {
       <PageHeader title="Secrets" description="Encrypted values injected into jobs. Requires SHIPYARD_SECRETS_KEY on the server." />
       <Panel
         title="Vault"
-        meta={<StatusBadge status={unavailable ? "warning" : "info"}>{unavailable ? "unavailable" : secrets.length}</StatusBadge>}
+        count={unavailable ? undefined : secrets.length}
+        meta={unavailable ? <Tag icon="warning" tone="warning">Unavailable</Tag> : undefined}
         actions={
           <form className={table.formRow} onSubmit={createSecret}>
             <input className={table.input} placeholder="name" value={secretName} onChange={(e) => setSecretName(e.target.value)} required disabled={!org || unavailable} aria-label="Secret name" />

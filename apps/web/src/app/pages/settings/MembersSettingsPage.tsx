@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Button, EmptyState, HoldToConfirm, Panel, StatusBadge, Select } from "@shipyard/ui";
+import { Button, EmptyState, HoldToConfirm, Panel, Select, Tag } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../../components/FormField";
@@ -135,7 +135,7 @@ export function MembersSettingsPage() {
                           ) : (
                             <div className={table.formRow}>
                               <span>{m.role}</span>
-                              {self ? <StatusBadge status="neutral">You</StatusBadge> : null}
+                              {self ? <Tag>You</Tag> : null}
                             </div>
                           )}
                         </td>
