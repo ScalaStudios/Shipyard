@@ -111,6 +111,7 @@ export type Runner = {
   capabilities?: string[];
   last_heartbeat_at?: string;
   drained?: boolean;
+  untrusted?: boolean;
   created_at?: string;
 };
 
@@ -454,6 +455,7 @@ export const api = {
     ttl?: string;
     name?: string;
     labels?: string;
+    untrusted?: boolean;
   }) =>
     request<RunnerInstall>("/api/v1/runners/install-token", {
       method: "POST",

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, HoldToConfirm, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, EmptyState, HoldToConfirm, Icon, Panel, StatusBadge, Tag, type Status } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
@@ -7,46 +7,39 @@ import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { api, Runner, RunnerInstall } from "../api";
-import { formatTime, heartbeatAgeMs, isRunnerAlive, runStatus } from "../lib/format";
+import { formatTime, heartbeatAgeMs, isRunnerAlive } from "../lib/format";
 import { usePageTitle } from "../lib/usePageTitle";
 import styles from "./RunnersPage.module.css";
 
 function formatAge(ms: number | null): string {
-  if (ms == null) return "never";
+  if (ms == null) return "Never";
   if (ms < 1_500) return "just now";
   if (ms < 60_000) return `${Math.round(ms / 1000)}s ago`;
   if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m ago`;
   return `${Math.round(ms / 3_600_000)}h ago`;
 }
 
-function RunnerHeartbeat({ runner, now }: { runner: Runner; now: number }) {
-  const alive = isRunnerAlive(runner, now);
-  const age = heartbeatAgeMs(runner.last_heartbeat_at, now);
-
-  return (
-    <div className={styles.heartbeat} title={runner.last_heartbeat_at ? formatTime(runner.last_heartbeat_at) : "No heartbeat yet"}>
-      <span className={styles.heartbeatCopy}>
-        <span className={alive ? styles.heartbeatStateAlive : styles.heartbeatStateDead}>{alive ? "Alive" : "Dead"}</span>
-        <span className={styles.heartbeatMeta}>
-          Last beat {formatAge(age)}
-          {runner.last_heartbeat_at ? ` · ${formatTime(runner.last_heartbeat_at)}` : ""}
-        </span>
-      </span>
-    </div>
-  );
+function runnerState(runner: Runner, now: number): [Status, string] {
+  if (!isRunnerAlive(runner, now)) return ["danger", "Offline"];
+  if (runner.drained) return ["warning", "Draining"];
+  return ["success", runner.status === "busy" ? "Online · busy" : "Online · idle"];
 }
 
 export function RunnersPage() {
   usePageTitle("Runners");
-  const { org, setError } = useWorkspace();
+  const { user, org, setError } = useWorkspace();
   const [runners, setRunners] = useState<Runner[]>([]);
+  const [adding, setAdding] = useState(false);
   const [install, setInstall] = useState<RunnerInstall | null>(null);
   const [name, setName] = useState("runner-1");
   const [labels, setLabels] = useState("linux");
+  const [untrusted, setUntrusted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
+
+  const canAdd = user.is_admin || org?.role === "owner" || org?.role === "admin";
 
   async function refresh() {
     try {
@@ -77,17 +70,12 @@ export function RunnersPage() {
     };
   }, [setError]);
 
-  async function createInstall(event?: FormEvent) {
-    event?.preventDefault();
+  async function createInstall(event: FormEvent) {
+    event.preventDefault();
     setBusy(true);
     setCopied("");
     try {
-      const res = await api.createRunnerInstall({
-        organization_id: org?.id,
-        name,
-        labels,
-        ttl: "24h",
-      });
+      const res = await api.createRunnerInstall({ organization_id: org?.id, name, labels, untrusted, ttl: "24h" });
       setInstall(res);
       await refresh();
     } catch (err) {
@@ -103,66 +91,163 @@ export function RunnersPage() {
       setCopied(key);
       window.setTimeout(() => setCopied(""), 2000);
     } catch {
-      setError("clipboard unavailable — select the command and copy manually");
+      setError("Clipboard access was blocked. Select the command and copy it manually.");
     }
   }
 
-  const aliveCount = runners.filter((r) => isRunnerAlive(r, now)).length;
+  function closeAdd() {
+    setAdding(false);
+    setInstall(null);
+    setUntrusted(false);
+  }
 
   return (
     <div className={table.stack}>
       <PageHeader
         title="Runners"
-        description="Machines that pick up pipeline jobs. A runner stays alive while it sends heartbeats."
+        description="Machines that pick up pipeline jobs. A runner is online while it sends heartbeats."
+        actions={
+          canAdd && !adding ? (
+            <Button type="button" variant="primary" icon={<Icon name="add" />} onClick={() => setAdding(true)}>
+              Add runner
+            </Button>
+          ) : null
+        }
       />
 
-      <Panel
-        title="Fleet"
-        meta={
-          <StatusBadge status={aliveCount ? "success" : runners.length ? "danger" : "neutral"}>
-            {aliveCount}/{runners.length} alive
-          </StatusBadge>
-        }
-      >
+      {adding ? (
+        <Panel
+          title="Add a runner"
+          description="Generates a single-use registration token valid for 24 hours, and the command that installs the runner with it."
+          actions={
+            <Button type="button" variant="ghost" onClick={closeAdd}>
+              {install ? "Done" : "Cancel"}
+            </Button>
+          }
+        >
+          <form className={form.row} onSubmit={(e) => void createInstall(e)}>
+            <FormField label="Runner name" htmlFor="runner-name">
+              <input id="runner-name" className={`${table.input} mono`} value={name} onChange={(e) => setName(e.target.value)} required />
+            </FormField>
+            <FormField label="Labels" htmlFor="runner-labels" hint="Comma-separated, matched against each job's runner requirements.">
+              <input id="runner-labels" className={`${table.input} mono`} value={labels} onChange={(e) => setLabels(e.target.value)} />
+            </FormField>
+            <div className={styles.trust}>
+              <label className={styles.check}>
+                <input type="checkbox" checked={untrusted} onChange={(e) => setUntrusted(e.target.checked)} aria-describedby="runner-untrusted-hint" />
+                Untrusted: runs fork pull requests only
+              </label>
+              <p id="runner-untrusted-hint" className={form.hint}>
+                Fork pull request jobs wait for a runner from this pool. Trusted runners never run them.
+              </p>
+            </div>
+            <div className={form.action}>
+              <Button type="submit" variant="primary" loading={busy} disabled={!name.trim()}>
+                Generate install command
+              </Button>
+            </div>
+          </form>
+
+          {install ? (
+            <div className={styles.install}>
+              <div className={styles.meta}>
+                <span>
+                  Token expires <strong>{formatTime(install.expires_at)}</strong>
+                </span>
+                <span className="mono">{install.api_url}</span>
+                {untrusted ? (
+                  <Tag icon="lock" tone="warning">
+                    Untrusted pool
+                  </Tag>
+                ) : null}
+              </div>
+
+              <div className={styles.block}>
+                <div className={styles.blockHead}>
+                  <strong>Auto install</strong>
+                  <Button variant="secondary" size="compact" icon={<Icon name={copied === "curl" ? "success" : "copy"} />} onClick={() => void copy(install.curl_command, "curl")}>
+                    {copied === "curl" ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+                <p className={styles.hint}>Run on the target host. Uses Docker when available, otherwise the Go binary with a systemd unit.</p>
+                <pre className={styles.code}>{install.curl_command}</pre>
+              </div>
+
+              <div className={styles.block}>
+                <div className={styles.blockHead}>
+                  <strong>Docker only</strong>
+                  <Button variant="secondary" size="compact" icon={<Icon name={copied === "docker" ? "success" : "copy"} />} onClick={() => void copy(install.docker_command, "docker")}>
+                    {copied === "docker" ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+                <pre className={styles.code}>{install.docker_command}</pre>
+              </div>
+
+              <div className={styles.block}>
+                <div className={styles.blockHead}>
+                  <strong>Manual environment</strong>
+                  <Button variant="secondary" size="compact" icon={<Icon name={copied === "manual" ? "success" : "copy"} />} onClick={() => void copy(install.manual_env, "manual")}>
+                    {copied === "manual" ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+                <pre className={styles.code}>{install.manual_env}</pre>
+              </div>
+            </div>
+          ) : null}
+        </Panel>
+      ) : null}
+
+      <Panel title="Fleet" count={runners.length}>
         {loading ? (
           <TableSkeleton />
         ) : runners.length === 0 ? (
-          <EmptyState title="No runners registered" description="Add one below. It appears here after its first heartbeat." />
+          <EmptyState
+            title="No runners registered"
+            description={canAdd ? "Add one. It appears here after its first heartbeat." : "An organization owner or admin can add one."}
+          />
         ) : (
           <DataTable>
             <thead>
               <tr>
                 <th>Runner</th>
-                <th>Heartbeat</th>
                 <th>Status</th>
-                <th>Labels</th>
-                <th>Drained</th>
-                <th className={table.actionCol} />
+                <th>Pool</th>
+                <th className={table.wide}>Labels</th>
+                <th>Last seen</th>
+                {user.is_admin ? <th className={table.actionCol} /> : null}
               </tr>
             </thead>
             <tbody>
               {runners.map((r) => {
-                const alive = isRunnerAlive(r, now);
+                const [tone, label] = runnerState(r, now);
                 return (
                   <tr key={r.id}>
+                    <td className={styles.name}>{r.name}</td>
                     <td>
-                      <span className={styles.nameTitle}>{r.name}</span>
+                      <StatusBadge status={tone}>{label}</StatusBadge>
                     </td>
                     <td>
-                      <RunnerHeartbeat runner={r} now={now} />
-                    </td>
-                    <td>
-                      <StatusBadge status={runStatus(alive ? r.status : "offline")}>{alive ? r.status : "offline"}</StatusBadge>
-                    </td>
-                    <td className="mono">{(r.labels ?? []).join(", ") || "—"}</td>
-                    <td>{r.drained ? "yes" : "no"}</td>
-                    <td className={table.actionCol}>
-                      {alive || r.status === "busy" ? null : (
-                        <HoldToConfirm size="sm" doneLabel="Removed" onConfirm={() => void removeRunner(r)}>
-                          Hold to remove
-                        </HoldToConfirm>
+                      {r.untrusted ? (
+                        <Tag icon="lock" tone="warning" title="Runs fork pull requests only.">
+                          Untrusted
+                        </Tag>
+                      ) : (
+                        <span className={table.muted}>Trusted</span>
                       )}
                     </td>
+                    <td className={`mono ${table.muted} ${table.wide}`}>{(r.labels ?? []).join(", ") || "None"}</td>
+                    <td className={styles.seen} title={r.last_heartbeat_at ? formatTime(r.last_heartbeat_at) : "No heartbeat yet"}>
+                      {formatAge(heartbeatAgeMs(r.last_heartbeat_at, now))}
+                    </td>
+                    {user.is_admin ? (
+                      <td className={table.actionCol}>
+                        {label === "Offline" ? (
+                          <HoldToConfirm size="sm" doneLabel="Removed" onConfirm={() => void removeRunner(r)}>
+                            Hold to remove
+                          </HoldToConfirm>
+                        ) : null}
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}
@@ -170,75 +255,6 @@ export function RunnersPage() {
           </DataTable>
         )}
       </Panel>
-
-      <Panel title="Add a runner" description="Generates a single-use registration token valid for 24 hours and the command that installs the runner with it.">
-        <form className={form.row} onSubmit={(e) => void createInstall(e)}>
-          <FormField label="Runner name" htmlFor="runner-name">
-            <input id="runner-name" className={table.input} value={name} onChange={(e) => setName(e.target.value)} required />
-          </FormField>
-          <FormField label="Labels" htmlFor="runner-labels" hint="Comma-separated, matched against pipeline runner requirements.">
-            <input id="runner-labels" className={table.input} value={labels} onChange={(e) => setLabels(e.target.value)} />
-          </FormField>
-          <div className={form.action}>
-            <Button type="submit" variant="primary" loading={busy}>
-              Generate install command
-            </Button>
-          </div>
-        </form>
-
-        {install ? (
-          <div className={styles.install}>
-            <div className={styles.meta}>
-              <span>
-                Token expires <strong>{formatTime(install.expires_at)}</strong>
-              </span>
-              <span className="mono">{install.api_url}</span>
-            </div>
-
-            <div className={styles.block}>
-              <div className={styles.blockHead}>
-                <strong>Auto install</strong>
-                <Button variant="secondary" onClick={() => void copy(install.curl_command, "curl")}>
-                  {copied === "curl" ? "Copied" : "Copy"}
-                </Button>
-              </div>
-              <p className={styles.hint}>Run on the target host (Docker preferred, otherwise Go binary + systemd).</p>
-              <pre className={styles.code}>{install.curl_command}</pre>
-            </div>
-
-            <div className={styles.block}>
-              <div className={styles.blockHead}>
-                <strong>Docker only</strong>
-                <Button variant="secondary" onClick={() => void copy(install.docker_command, "docker")}>
-                  {copied === "docker" ? "Copied" : "Copy"}
-                </Button>
-              </div>
-              <pre className={styles.code}>{install.docker_command}</pre>
-            </div>
-
-            <div className={styles.block}>
-              <div className={styles.blockHead}>
-                <strong>Manual env</strong>
-                <Button variant="secondary" onClick={() => void copy(install.manual_env, "manual")}>
-                  {copied === "manual" ? "Copied" : "Copy"}
-                </Button>
-              </div>
-              <pre className={styles.code}>{install.manual_env}</pre>
-            </div>
-
-            <div className={styles.block}>
-              <div className={styles.blockHead}>
-                <strong>Registration token</strong>
-                <Button variant="ghost" onClick={() => void copy(install.token, "token")}>
-                  {copied === "token" ? "Copied" : "Copy token"}
-                </Button>
-              </div>
-              <code className="mono">{install.token}</code>
-            </div>
-          </div>
-        ) : null}
-      </Panel>
-
     </div>
   );
 }
