@@ -1,0 +1,22 @@
+.editor {
+  grid-template-columns: minmax(0, 1fr);
+  border-bottom: 0;
+}
+
+.editor > :first-child {
+  max-width: 320px;
+}
+
+.last {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sy-space-2);
+  vertical-align: middle;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sy-space-2);
+}

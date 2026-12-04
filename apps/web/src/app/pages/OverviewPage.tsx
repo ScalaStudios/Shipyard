@@ -7,7 +7,7 @@ import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { api, OnboardingStatus, OrgRun, Runner } from "../api";
-import { isRunnerAlive, runStatus, timeAgo } from "../lib/format";
+import { formatRef, isRunnerAlive, runStatus, timeAgo } from "../lib/format";
 import { usePageTitle } from "../lib/usePageTitle";
 import onboarding from "./OnboardingPage.module.css";
 import styles from "./OverviewPage.module.css";
@@ -16,10 +16,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function isFailure(status: string) {
   return status === "failed" || status === "error";
-}
-
-function branch(ref?: string) {
-  return ref ? ref.replace(/^refs\/heads\//, "") : "—";
 }
 
 function ageMs(value: string, now: number) {
@@ -146,7 +142,7 @@ export function OverviewPage() {
                     <td>
                       <RunStatus status={run.status} />
                     </td>
-                    <td className={`mono ${table.wide}`}>{branch(run.git_ref)}</td>
+                    <td className={`mono ${table.wide}`}>{formatRef(run.git_ref) || "—"}</td>
                     <td className={`${table.muted} ${table.nowrap}`}>{timeAgo(run.created_at, now)}</td>
                   </tr>
                 ))}

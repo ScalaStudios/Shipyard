@@ -157,6 +157,10 @@ export function describeAgent(ua: string): string {
   return os ? `${browser} on ${os}` : browser;
 }
 
+export function formatRef(ref?: string): string {
+  return ref ? ref.replace(/^refs\/(heads|tags)\//, "") : "";
+}
+
 export function formatDuration(start?: string | null, end?: string | null, now = Date.now()): string {
   if (!start) return "";
   const ms = (end ? new Date(end).getTime() : now) - new Date(start).getTime();

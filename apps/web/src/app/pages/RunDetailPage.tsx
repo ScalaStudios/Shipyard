@@ -9,7 +9,7 @@ import { TableSkeleton } from "../components/TableSkeleton";
 import { PageHeader } from "../components/PageHeader";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { api, Job, LogLine, OrgRun, PipelineRun } from "../api";
-import { formatDuration, formatTime } from "../lib/format";
+import { formatDuration, formatRef, formatTime } from "../lib/format";
 import { usePageTitle } from "../lib/usePageTitle";
 import styles from "./RunDetailPage.module.css";
 
@@ -222,7 +222,7 @@ export function RunDetailPage() {
     return <EmptyState title="Select an organization" />;
   }
 
-  const ref = run?.git_ref?.replace(/^refs\/(heads|tags)\//, "");
+  const ref = formatRef(run?.git_ref);
   const showFailure = run && FAILED.includes(run.status);
   const failedSelected = job && FAILED.includes(job.status);
 
