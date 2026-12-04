@@ -519,3 +519,15 @@
     display: none;
   }
 }
+
+@media (max-width: 960px) and (pointer: coarse) {
+  .navItem,
+  .navActive {
+    height: 44px;
+  }
+
+  .kbd,
+  .shell[data-collapsed] .kbd {
+    display: none;
+  }
+}

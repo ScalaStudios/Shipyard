@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { Icon, type IconName } from "@shipyard/ui";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { usePageTitle } from "../../lib/usePageTitle";
@@ -8,10 +9,16 @@ type SettingsLink = { to: string; label: string; icon: IconName; end?: boolean }
 
 function SettingsShell({ title, heading, links }: { title: string; heading: string; links: SettingsLink[] }) {
   usePageTitle(title);
+  const nav = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pathname]);
 
   return (
     <div className={styles.layout}>
-      <nav className={styles.nav} aria-label={heading}>
+      <nav ref={nav} className={styles.nav} aria-label={heading}>
         <div className={styles.heading}>{heading}</div>
         {links.map((link) => (
           <NavLink key={link.to} to={link.to} end={link.end} className={({ isActive }) => (isActive ? styles.linkActive : styles.link)}>
