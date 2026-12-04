@@ -38,6 +38,7 @@ type Run struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	StartedAt      *time.Time `json:"started_at,omitempty"`
 	FinishedAt     *time.Time `json:"finished_at,omitempty"`
+	Superseded     []string   `json:"-"`
 }
 
 type OrgRun struct {
@@ -180,6 +181,7 @@ func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, ac
 		event = triggerType
 	}
 	event = NormalizeEvent(event)
+	group := doc.ConcurrencyGroup(event, gitRef)
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -204,14 +206,41 @@ func (s *Service) StartRun(ctx context.Context, orgID, projectID, pipelineID, ac
 		INSERT INTO pipeline_runs (
 			pipeline_id, project_id, organization_id, number, status, trigger_type,
 			triggered_by, git_ref, git_sha, event, queued_at,
-			untrusted, protected_authorized, trigger_environment_ids
-		) VALUES ($1,$2,$3,$4,'queued',$5,NULLIF($6,'')::uuid,$7,$8,$9,now(),$10,$11,$12::uuid[])
+			untrusted, protected_authorized, trigger_environment_ids, concurrency_group
+		) VALUES ($1,$2,$3,$4,'queued',$5,NULLIF($6,'')::uuid,$7,$8,$9,now(),$10,$11,$12::uuid[],$13)
 		RETURNING id, pipeline_id, project_id, organization_id, number, status, trigger_type, git_ref, git_sha, created_at
 	`, pipelineID, projectID, orgID, number, triggerType, actorID, gitRef, gitSHA, event,
-		t.Untrusted, protectedEditor && t.ProtectedAuthority && event != "pull_request", append([]string{}, t.EnvironmentIDs...)).
+		t.Untrusted, protectedEditor && t.ProtectedAuthority && event != "pull_request", append([]string{}, t.EnvironmentIDs...), group).
 		Scan(&run.ID, &run.PipelineID, &run.ProjectID, &run.OrganizationID, &run.Number, &run.Status, &run.TriggerType, &run.GitRef, &run.GitSHA, &run.CreatedAt)
 	if err != nil {
 		return Run{}, err
+	}
+
+	if group != "" {
+		rows, err := tx.Query(ctx, `
+			SELECT o.id FROM pipeline_runs o
+			WHERE o.pipeline_id = $1 AND o.concurrency_group = $2 AND o.id <> $3
+			  AND o.status IN ('pending','queued','running')
+			  AND ($4 OR NOT EXISTS (
+			      SELECT 1 FROM jobs j WHERE j.run_id = o.id AND j.status IN ('leased','running','succeeded','failed')))
+			ORDER BY o.created_at
+		`, pipelineID, group, run.ID, doc.Concurrency.CancelInProgress)
+		if err != nil {
+			return Run{}, err
+		}
+		older, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return Run{}, err
+		}
+		for _, id := range older {
+			canceled, err := cancelRun(ctx, tx, projectID, id, fmt.Sprintf("superseded by run #%d", number))
+			if err != nil {
+				return Run{}, err
+			}
+			if canceled {
+				run.Superseded = append(run.Superseded, id)
+			}
+		}
 	}
 
 	for name, job := range doc.Jobs {
@@ -366,6 +395,18 @@ func (s *Service) SupersededOnCommit(ctx context.Context, runID string) bool {
 	return newer
 }
 
+func (s *Service) SupersededInGroup(ctx context.Context, runID string) bool {
+	var newer bool
+	_ = s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM pipeline_runs n JOIN pipeline_runs r ON r.id = $1
+			WHERE n.pipeline_id = r.pipeline_id AND r.concurrency_group <> '' AND n.concurrency_group = r.concurrency_group
+			  AND n.id <> r.id AND n.created_at > r.created_at
+		)
+	`, runID).Scan(&newer)
+	return newer
+}
+
 func (s *Service) GetRun(ctx context.Context, projectID, runID string) (Run, error) {
 	var r Run
 	err := s.pool.QueryRow(ctx, `
@@ -421,17 +462,18 @@ func (s *Service) ListSteps(ctx context.Context, jobID string) ([]Step, error) {
 }
 
 func (s *Service) CancelRun(ctx context.Context, projectID, runID string) error {
-	ct, err := s.pool.Exec(ctx, `
-		UPDATE pipeline_runs
-		SET status = 'canceled', finished_at = now()
-		WHERE id = $1 AND project_id = $2 AND status IN ('pending','queued','running')
-	`, runID, projectID)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if ct.RowsAffected() == 0 {
+	defer tx.Rollback(ctx)
+	canceled, err := cancelRun(ctx, tx, projectID, runID, "")
+	if err != nil {
+		return err
+	}
+	if !canceled {
 		var exists bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pipeline_runs WHERE id = $1 AND project_id = $2)`, runID, projectID).Scan(&exists); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pipeline_runs WHERE id = $1 AND project_id = $2)`, runID, projectID).Scan(&exists); err != nil {
 			return err
 		}
 		if exists {
@@ -439,18 +481,30 @@ func (s *Service) CancelRun(ctx context.Context, projectID, runID string) error 
 		}
 		return identity.ErrNotFound
 	}
-	if _, err := s.pool.Exec(ctx, `
+	return tx.Commit(ctx)
+}
+
+func cancelRun(ctx context.Context, tx pgx.Tx, projectID, runID, reason string) (bool, error) {
+	ct, err := tx.Exec(ctx, `
+		UPDATE pipeline_runs
+		SET status = 'canceled', finished_at = now(), error_message = $3
+		WHERE id = $1 AND project_id = $2 AND status IN ('pending','queued','running')
+	`, runID, projectID, reason)
+	if err != nil || ct.RowsAffected() == 0 {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `
 		UPDATE runners SET status = CASE WHEN drained THEN 'draining' ELSE 'idle' END
 		WHERE status = 'busy' AND id IN (SELECT runner_id FROM jobs WHERE run_id = $1 AND runner_id IS NOT NULL AND status IN ('leased','running'))
 	`, runID); err != nil {
-		return err
+		return false, err
 	}
-	_, err = s.pool.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		UPDATE jobs
 		SET status = 'canceled', finished_at = now()
 		WHERE run_id = $1 AND status IN ('pending','queued','leased','running')
 	`, runID)
-	return err
+	return err == nil, err
 }
 
 func (s *Service) AdvanceRunGraph(ctx context.Context, runID string) error {

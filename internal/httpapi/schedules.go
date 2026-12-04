@@ -52,6 +52,7 @@ func (s *Server) fireSchedules(ctx context.Context, now time.Time) {
 		}
 		_, _ = s.pool.Exec(ctx, `UPDATE pipeline_schedule_fires SET run_id = $4 WHERE pipeline_id = $1 AND cron = $2 AND fire_at = $3`, f.pipelineID, f.cron, minute, run.ID)
 		_ = s.pipelines.AdvanceRunGraph(ctx, run.ID)
+		s.notifySuperseded(run)
 		s.fanoutNotify(ctx, f.orgID, f.projectID, "run.started",
 			fmt.Sprintf("Build started · #%d", run.Number),
 			fmt.Sprintf("schedule %q triggered a run on %s", f.cron, f.branch),

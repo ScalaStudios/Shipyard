@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"slices"
@@ -10,9 +11,31 @@ import (
 )
 
 type Document struct {
-	Pipeline PipelineMeta      `yaml:"pipeline"`
-	On       map[string]any    `yaml:"on"`
-	Jobs     map[string]JobSpec `yaml:"jobs"`
+	Pipeline    PipelineMeta       `yaml:"pipeline"`
+	On          map[string]any     `yaml:"on"`
+	Concurrency *RunConcurrency    `yaml:"concurrency"`
+	Jobs        map[string]JobSpec `yaml:"jobs"`
+}
+
+type RunConcurrency struct {
+	Group            string `yaml:"group"`
+	CancelInProgress bool   `yaml:"cancel-in-progress"`
+}
+
+func (c *RunConcurrency) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		return node.Decode(&c.Group)
+	}
+	type plain RunConcurrency
+	return node.Decode((*plain)(c))
+}
+
+func (d Document) ConcurrencyGroup(event, ref string) string {
+	if d.Concurrency == nil {
+		return ""
+	}
+	group := cmp.Or(strings.TrimSpace(d.Concurrency.Group), "{event}:{ref}")
+	return strings.NewReplacer("{event}", event, "{ref}", ref).Replace(group)
 }
 
 type PipelineMeta struct {

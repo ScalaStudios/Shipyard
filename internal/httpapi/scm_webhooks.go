@@ -303,6 +303,7 @@ func (s *Server) routeWebhook(r *http.Request, conn scm.Connection, parsed scm.P
 					status = "processed"
 					runID = run.ID
 					_ = s.pipelines.AdvanceRunGraph(r.Context(), run.ID)
+					s.notifySuperseded(run)
 					public := s.publicURL(r.Context())
 					runURL := fmt.Sprintf("%s/pipelines/runs/%s", public, run.ID)
 					_ = s.scm.AttachRunSCM(r.Context(), run.ID, conn.ID, parsed.PRNumber, "", runURL)
@@ -377,6 +378,12 @@ func (s *Server) resolvePipelineID(r *http.Request, conn scm.Connection) (string
 	return defs[0].ID, nil
 }
 
+func (s *Server) notifySuperseded(run pipeline.Run) {
+	for _, id := range run.Superseded {
+		go s.maybeNotifyRunFinished(id)
+	}
+}
+
 func (s *Server) maybeNotifyRunFinished(runID string) {
 	ctx := context.Background()
 	info, err := s.scm.GetRunSCM(ctx, runID)
@@ -404,17 +411,21 @@ func (s *Server) maybeNotifyRunFinished(runID string) {
 	if info.Status == "canceled" && s.pipelines.SupersededOnCommit(ctx, info.RunID) {
 		return
 	}
+	superseded := info.Status == "canceled" && s.pipelines.SupersededInGroup(ctx, info.RunID)
 	conn, err := s.scm.GetByID(ctx, info.ConnectionID)
 	if err != nil {
 		return
 	}
 	if info.GitSHA != "" {
+		state, description := scm.StatusStateForRun(info.Status), fmt.Sprintf("Run #%d %s", info.Number, info.Status)
+		if superseded {
+			state, description = "pending", fmt.Sprintf("Run #%d superseded by a newer run", info.Number)
+		}
 		_ = scm.PostCommitStatus(ctx, scm.StatusInput{
-			Connection: conn, GitSHA: info.GitSHA, State: scm.StatusStateForRun(info.Status), TargetURL: runURL,
-			Description: fmt.Sprintf("Run #%d %s", info.Number, info.Status),
+			Connection: conn, GitSHA: info.GitSHA, State: state, TargetURL: runURL, Description: description,
 		})
 	}
-	if info.PRNumber <= 0 {
+	if info.PRNumber <= 0 || superseded {
 		return
 	}
 	body := scm.FormatFinishedComment(conn.BotUsername, runURL, info.Number, info.Status, info.GitRef)

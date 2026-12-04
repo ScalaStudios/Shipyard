@@ -289,6 +289,7 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	_ = s.pipelines.AdvanceRunGraph(r.Context(), run.ID)
+	s.notifySuperseded(run)
 	if err := s.releases.AttachDeploymentRun(r.Context(), dep.ID, run.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
