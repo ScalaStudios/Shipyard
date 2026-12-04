@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Icon } from "@shipyard/ui";
+import { Icon, StatusIcon } from "@shipyard/ui";
 import { api, AppNotification } from "../api";
+import { notificationStatus } from "../lib/format";
 import styles from "./NotificationBell.module.css";
 
 export function NotificationBell() {
@@ -66,8 +67,8 @@ export function NotificationBell() {
           >
             <div className={styles.head}>
               <strong>Notifications</strong>
-              <Link to="/organization/notifications" onClick={() => setOpen(false)}>
-                View all
+              <Link to="/inbox" onClick={() => setOpen(false)}>
+                Open inbox
               </Link>
             </div>
             {items.length === 0 ? <div className={styles.empty}>No unread notifications</div> : null}
@@ -75,7 +76,7 @@ export function NotificationBell() {
               {items.map((n) => (
                 <li key={n.id}>
                   <Link
-                    to={n.href || "/organization/notifications"}
+                    to={n.href || "/inbox"}
                     className={styles.item}
                     onClick={() => {
                       void api
@@ -85,8 +86,11 @@ export function NotificationBell() {
                       setOpen(false);
                     }}
                   >
-                    <strong>{n.title}</strong>
-                    <span>{n.body}</span>
+                    <StatusIcon status={notificationStatus(n.kind)} />
+                    <span className={styles.itemCopy}>
+                      <strong>{n.title}</strong>
+                      <span>{n.body}</span>
+                    </span>
                   </Link>
                 </li>
               ))}
@@ -102,7 +106,7 @@ export function NotificationBell() {
         ref={buttonRef}
         type="button"
         className={styles.button}
-        aria-label="Notifications"
+        aria-label={count > 0 ? `Notifications, ${count} unread` : "Notifications"}
         aria-expanded={open}
         onClick={() => {
           setOpen((v) => !v);
@@ -110,7 +114,11 @@ export function NotificationBell() {
         }}
       >
         <Icon name="notifications" />
-        {count > 0 ? <span className={styles.badge}>{count > 9 ? "9+" : count}</span> : null}
+        {count > 0 ? (
+          <span className={styles.badge} data-failed={items.some((n) => notificationStatus(n.kind) === "danger") || undefined} aria-hidden="true">
+            {count > 9 ? "9+" : count}
+          </span>
+        ) : null}
       </button>
       {panel}
     </div>

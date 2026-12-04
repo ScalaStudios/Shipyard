@@ -240,7 +240,7 @@ export function RunDetailPage() {
                 <button type="button" className={styles.sha} onClick={() => void copySha()} title="Copy full commit SHA">
                   {run.git_sha.slice(0, 7)}
                   <Icon name={copied ? "success" : "copy"} size={12} />
-                  <span className={styles.srOnly}>{copied ? "Copied" : "Copy commit SHA"}</span>
+                  <span className="sr-only">{copied ? "Copied" : "Copy commit SHA"}</span>
                 </button>
               ) : null}
               <span>

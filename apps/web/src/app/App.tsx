@@ -39,6 +39,7 @@ import { SecretsSettingsPage } from "./pages/settings/SecretsSettingsPage";
 import { IntegrationsSettingsPage } from "./pages/settings/IntegrationsSettingsPage";
 import { WebhooksSettingsPage } from "./pages/settings/WebhooksSettingsPage";
 import { NotificationsSettingsPage } from "./pages/settings/NotificationsSettingsPage";
+import { InboxPage } from "./pages/InboxPage";
 
 type BootState = "loading" | "anon" | "authed" | "offline";
 
@@ -66,6 +67,7 @@ function AuthedApp({ user, onLogout }: { user: User; onLogout: () => void }) {
           <Route path="/cluster" element={<ClusterPage />} />
           <Route path="/get-started" element={<OnboardingPage />} />
           <Route path="/docs" element={<DocsPage />} />
+          <Route path="/inbox" element={<InboxPage />} />
           <Route path="/account" element={<AccountLayout />}>
             <Route index element={<GeneralPage />} />
             <Route path="appearance" element={<AppearancePage />} />

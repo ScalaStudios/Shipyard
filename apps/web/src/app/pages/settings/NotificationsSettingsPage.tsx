@@ -1,18 +1,15 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Button, EmptyState, Panel, StatusBadge, HoldToConfirm, Select } from "@shipyard/ui";
 import { Link } from "react-router-dom";
+import { Button, EmptyState, Panel, HoldToConfirm, Select } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../../components/FormField";
 import { PageHeader } from "../../components/PageHeader";
 import { useWorkspace } from "../../context/WorkspaceContext";
-import { api, AppNotification, DiscordIntegration } from "../../api";
-import { formatTime } from "../../lib/format";
+import { api, DiscordIntegration } from "../../api";
 
 export function NotificationsSettingsPage() {
   const { org, project, setError } = useWorkspace();
-  const [items, setItems] = useState<AppNotification[]>([]);
-  const [unread, setUnread] = useState(0);
   const [discord, setDiscord] = useState<DiscordIntegration[]>([]);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"webhook" | "bot">("webhook");
@@ -20,12 +17,6 @@ export function NotificationsSettingsPage() {
   const [webhookURL, setWebhookURL] = useState("");
   const [botToken, setBotToken] = useState("");
   const [channelID, setChannelID] = useState("");
-
-  async function refreshInbox() {
-    const res = await api.listNotifications();
-    setItems(res.notifications ?? []);
-    setUnread(res.unread_count ?? 0);
-  }
 
   async function refreshDiscord() {
     if (!org) {
@@ -37,29 +28,8 @@ export function NotificationsSettingsPage() {
   }
 
   useEffect(() => {
-    void refreshInbox().catch((err) => setError(err instanceof Error ? err.message : "failed to load notifications"));
-  }, [setError]);
-
-  useEffect(() => {
     void refreshDiscord().catch((err) => setError(err instanceof Error ? err.message : "failed to load Discord"));
   }, [org?.id, project?.id, setError]);
-
-  async function markAll() {
-    setBusy(true);
-    try {
-      await api.markAllNotificationsRead();
-      await refreshInbox();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "failed to mark read");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function markOne(id: string) {
-    await api.markNotificationRead(id);
-    await refreshInbox();
-  }
 
   async function createDiscord(event: FormEvent) {
     event.preventDefault();
@@ -115,17 +85,16 @@ export function NotificationsSettingsPage() {
     <div className={table.stack}>
       <PageHeader
         title="Notifications"
-        description="Your inbox, and the Discord channels that hear about runs."
-        actions={
-          <Button variant="secondary" loading={busy} onClick={() => void markAll()} disabled={unread === 0}>
-            Mark all read
-          </Button>
+        description={
+          <>
+            Discord channels that hear about runs. Your own notifications are in your <Link to="/inbox">inbox</Link>.
+          </>
         }
       />
 
       <Panel
         title="Discord"
-        meta={<StatusBadge status={discord.length ? "success" : "neutral"}>{discord.length} connected</StatusBadge>}
+        count={discord.length}
       >
         <div className={table.toolbar}>
           <p className={table.muted} style={{ margin: 0, maxWidth: "62ch" }}>
@@ -205,41 +174,6 @@ export function NotificationsSettingsPage() {
         )}
       </Panel>
 
-      <Panel title="Inbox" meta={<StatusBadge status={unread ? "warning" : "success"}>{unread} unread</StatusBadge>}>
-        {items.length === 0 ? (
-          <EmptyState title="No notifications" description="Webhook-triggered runs will appear here." />
-        ) : (
-          <DataTable>
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Title</th>
-                <th>Detail</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((n) => (
-                <tr key={n.id}>
-                  <td className={table.muted}>{formatTime(n.created_at)}</td>
-                  <td>
-                    {!n.read_at ? <StatusBadge status="info">new</StatusBadge> : null} {n.title}
-                  </td>
-                  <td className={table.muted}>{n.body}</td>
-                  <td>
-                    {n.href ? <Link to={n.href}>Open</Link> : null}{" "}
-                    {!n.read_at ? (
-                      <Button variant="ghost" size="compact" onClick={() => void markOne(n.id)}>
-                        Mark read
-                      </Button>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </DataTable>
-        )}
-      </Panel>
     </div>
   );
 }

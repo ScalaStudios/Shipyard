@@ -24,13 +24,14 @@ const LABELS: Record<string, string> = {
   users: "Users",
   import: "Import",
   "get-started": "Get started",
+  inbox: "Inbox",
 };
 
 const ID = /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 
 export function buildPathSegments({ orgSlug, pathname }: { orgSlug?: string; pathname: string }): PathSegment[] {
   const parts = pathname.split("/").filter(Boolean);
-  const personal = parts[0] === "account" || parts[0] === "admin";
+  const personal = parts[0] === "account" || parts[0] === "admin" || parts[0] === "inbox";
   const segments: PathSegment[] = personal ? [] : [{ label: orgSlug || "Shipyard", to: orgSlug ? "/projects" : undefined }];
   if (parts.length === 0) return [...segments, { label: "Overview" }];
   let path = "";

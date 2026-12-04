@@ -38,3 +38,25 @@
   background: var(--sy-color-status-info-container);
   color: var(--sy-color-status-info);
 }
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--sy-color-text-faint);
+}
+
+.icon[data-status="success"] {
+  color: var(--sy-color-status-success);
+}
+
+.icon[data-status="warning"] {
+  color: var(--sy-color-status-warning);
+}
+
+.icon[data-status="danger"] {
+  color: var(--sy-color-status-danger);
+}
+
+.icon[data-status="info"] {
+  color: var(--sy-color-status-info);
+}

@@ -48,6 +48,10 @@ export function runStatus(status: string): Status {
   }
 }
 
+export function notificationStatus(kind: string): Status {
+  return runStatus(kind.slice(kind.lastIndexOf(".") + 1));
+}
+
 export function slugify(name: string): string {
   return name
     .toLowerCase()

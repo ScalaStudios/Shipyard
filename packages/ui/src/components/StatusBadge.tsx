@@ -28,3 +28,11 @@ export function StatusBadge({ status, children }: { status: Status; children?: R
     </span>
   );
 }
+
+export function StatusIcon({ status, size = 16 }: { status: Status; size?: number }) {
+  return (
+    <span className={styles.icon} data-status={status}>
+      <Icon name={icons[status]} size={size} />
+    </span>
+  );
+}
