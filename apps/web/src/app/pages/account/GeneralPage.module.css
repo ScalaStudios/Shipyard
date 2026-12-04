@@ -1,0 +1,21 @@
+.muted {
+  margin: 0;
+  color: var(--sy-color-text-muted);
+  font-size: var(--sy-text-sm-size);
+}
+
+.linked,
+.unlinked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sy-space-2);
+}
+
+.linked {
+  gap: var(--sy-space-1);
+  color: var(--sy-color-status-success);
+}
+
+.unlinked {
+  gap: var(--sy-space-3);
+}

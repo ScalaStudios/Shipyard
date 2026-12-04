@@ -295,6 +295,8 @@ export type TokenInput = {
 
 export type CreatedToken = { token: string; prefix: string; expires_at: string; api_token: ApiToken };
 
+export type LinkedIdentity = { provider: string; created_at: string };
+
 export type SessionInfo = {
   id: string;
   created_at: string;
@@ -365,6 +367,9 @@ export const api = {
   listPermissions: () => request<{ permissions: PermissionDefinition[] }>("/api/v1/access/permissions"),
   listSessions: () => request<{ sessions: SessionInfo[] }>("/api/v1/me/sessions"),
   revokeSession: (id: string) => request<{ status: string }>(`/api/v1/me/sessions/${id}`, { method: "DELETE" }),
+  listIdentities: () => request<{ identities: LinkedIdentity[] }>("/api/v1/me/identities"),
+  linkIdentity: (provider: string) =>
+    request<{ authorize_url: string }>(`/api/v1/me/identities/${encodeURIComponent(provider)}`, { method: "POST" }),
   myActivity: () => request<{ events: AuditEvent[] }>("/api/v1/me/activity"),
   orgAudit: (orgID: string) => request<{ events: AuditEvent[] }>(`/api/v1/orgs/${orgID}/audit`),
   listServiceAccounts: (orgID: string) =>
