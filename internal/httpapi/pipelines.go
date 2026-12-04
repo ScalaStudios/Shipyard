@@ -62,6 +62,8 @@ type startRunRequest struct {
 	GitSHA string `json:"git_sha"`
 }
 
+var fullCommitSHA = regexp.MustCompile(`^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`)
+
 func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	org, project, ok := s.projectAccess(w, r, rbac.PermProjectUpdate)
 	if !ok {
@@ -69,6 +71,10 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var req startRunRequest
 	_ = decodeJSON(r, &req)
+	if req.GitSHA != "" && !fullCommitSHA.MatchString(req.GitSHA) {
+		writeError(w, http.StatusBadRequest, "git_sha must be the full commit SHA")
+		return
+	}
 	run, err := s.pipelines.StartRun(r.Context(), org.ID, project.ID, r.PathValue("pipelineID"), currentUser(r).ID, "manual", "", req.GitRef, req.GitSHA, runTrust(r.Context(), org.Role))
 	if err != nil {
 		mapIdentityError(w, err)

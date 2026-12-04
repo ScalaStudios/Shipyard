@@ -123,6 +123,14 @@ func TestManualRunPostsCommitStatus(t *testing.T) {
 		t.Fatalf("latest canceled run posted %v, want error", posted)
 	}
 
+	short := httptest.NewRequest(http.MethodPost, "/api/v1/orgs/"+org.ID+"/projects/"+project.ID+"/pipelines/"+def.ID+"/runs", strings.NewReader(`{"git_ref":"refs/heads/ci/shipyard","git_sha":"ddddddd"}`))
+	short.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, short)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("short git_sha: %d %s, want 400", rec.Code, rec.Body.String())
+	}
+
 	for id, want := range map[string]int{newer: http.StatusConflict, "00000000-0000-0000-0000-000000000000": http.StatusNotFound} {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/orgs/"+org.ID+"/projects/"+project.ID+"/runs/"+id+"/cancel", nil)
 		req.Header.Set("Authorization", "Bearer "+token)

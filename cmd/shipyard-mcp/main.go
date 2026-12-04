@@ -164,7 +164,7 @@ var tools = []tool{
 	},
 	{
 		name:        "shipyard_start_run",
-		description: "Start a run of a pipeline. Optionally set git_ref and git_sha.",
+		description: "Start a run of a pipeline. Optionally set git_ref and git_sha (the full 40-character commit SHA).",
 		schema:      objectSchema([]string{"orgID", "projectID", "pipelineID"}, `"orgID":{"type":"string"},"projectID":{"type":"string"},"pipelineID":{"type":"string"},"git_ref":{"type":"string"},"git_sha":{"type":"string"}`),
 		call: func(c *client, args map[string]any) (any, error) {
 			if err := requireArgs(args, "orgID", "projectID", "pipelineID"); err != nil {
