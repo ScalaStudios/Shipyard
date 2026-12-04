@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, Panel, StatusBadge } from "@shipyard/ui";
+import { Button, Panel, Tag } from "@shipyard/ui";
 import table from "../components/DataTable.module.css";
 import { PageHeader } from "../components/PageHeader";
 import { useWorkspace } from "../context/WorkspaceContext";
@@ -21,7 +21,40 @@ export function OnboardingPage() {
   }, []);
 
   const steps = status?.steps ?? [];
-  const done = steps.filter((s) => s.done).length;
+  const pending = steps.filter((s) => !s.done);
+  const completed = steps.filter((s) => s.done);
+
+  function renderSteps(list: typeof steps) {
+    return (
+      <ol className={styles.steps}>
+        {list.map((step) => (
+          <li key={step.id} className={step.done ? styles.stepDone : styles.step}>
+            <span className={step.done ? styles.markDone : styles.mark} aria-hidden="true">
+              {step.done ? "✓" : ""}
+            </span>
+            <div className={styles.body}>
+              <div className={styles.title}>
+                {step.title}
+                {step.optional ? <Tag>Optional</Tag> : null}
+              </div>
+              <p className={styles.detail}>{step.detail}</p>
+            </div>
+            <div className={styles.action}>
+              {step.done ? (
+                <Tag icon="check">Done</Tag>
+              ) : (
+                <Link to={step.href}>
+                  <Button type="button" variant="secondary">
+                    {step.action}
+                  </Button>
+                </Link>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    );
+  }
 
   return (
     <div className={table.stack}>
@@ -29,41 +62,14 @@ export function OnboardingPage() {
         title="Get started"
         description="Everything needed to take this instance from empty to shipping. Steps update as you complete them."
       />
-      <Panel
-        title="Setup checklist"
-        meta={
-          <StatusBadge status={status?.complete ? "success" : "info"}>
-            {done}/{steps.length}
-          </StatusBadge>
-        }
-      >
-        <ol className={styles.steps}>
-          {steps.map((step) => (
-            <li key={step.id} className={step.done ? styles.stepDone : styles.step}>
-              <span className={step.done ? styles.markDone : styles.mark} aria-hidden="true">
-                {step.done ? "✓" : ""}
-              </span>
-              <div className={styles.body}>
-                <div className={styles.title}>
-                  {step.title}
-                  {step.optional ? <span className={styles.optional}>optional</span> : null}
-                </div>
-                <p className={styles.detail}>{step.detail}</p>
-              </div>
-              <div className={styles.action}>
-                {step.done ? (
-                  <StatusBadge status="success">done</StatusBadge>
-                ) : (
-                  <Link to={step.href}>
-                    <Button type="button" variant="secondary">
-                      {step.action}
-                    </Button>
-                  </Link>
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
+      <Panel title={status?.complete ? "Setup complete" : "Setup checklist"} count={`${completed.length} of ${steps.length} done`}>
+        {pending.length ? renderSteps(pending) : null}
+        {completed.length ? (
+          <details className={styles.completed}>
+            <summary>{completed.length} completed</summary>
+            {renderSteps(completed)}
+          </details>
+        ) : null}
       </Panel>
     </div>
   );
