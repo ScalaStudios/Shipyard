@@ -9,7 +9,7 @@
   grid-template-columns: 120px minmax(0, 1fr) auto;
   gap: var(--sy-space-4);
   align-items: baseline;
-  padding: var(--sy-space-2) 20px;
+  padding: var(--sy-space-2) var(--sy-space-4);
   border-bottom: 1px solid var(--sy-color-border-default);
   font-size: var(--sy-text-sm-size);
 }

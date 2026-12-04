@@ -21,6 +21,8 @@ function readCollapsed() {
   }
 }
 
+const PROJECT_SCOPED = /^\/(pipelines(?!\/runs)|releases|deployments|registry|organization\/(secrets|integrations|webhooks|notifications))(\/|$)/;
+
 export function AppShell({ children, onLogout }: { children: ReactNode; onLogout: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -219,7 +221,7 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
                 Import repositories
               </Link>
             ) : null}
-            {projects.length > 0 ? (
+            {projects.length > 0 && PROJECT_SCOPED.test(location.pathname) ? (
               <Menu
                 label="Filter by project"
                 placement="bottom-end"

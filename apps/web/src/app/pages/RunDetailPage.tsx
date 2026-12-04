@@ -1,36 +1,63 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { Button, EmptyState, Icon, Panel, RunStatus } from "@shipyard/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Button, EmptyState, Icon, Panel, RunStatus, Segmented } from "@shipyard/ui";
 import table from "../components/DataTable.module.css";
-import { LogViewer } from "../components/logs/LogViewer";
-import { RunGraph } from "../components/logs/RunGraph";
+import { isErrorLine, LogViewer } from "../components/logs/LogViewer";
+import { RunGraph, RunJobList } from "../components/logs/RunGraph";
+import { stripAnsi } from "../components/logs/ansi";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { PageHeader } from "../components/PageHeader";
 import { useWorkspace } from "../context/WorkspaceContext";
-import { api, Job, LogLine, PipelineRun } from "../api";
+import { api, Job, LogLine, OrgRun, PipelineRun } from "../api";
 import { formatDuration, formatTime } from "../lib/format";
 import { usePageTitle } from "../lib/usePageTitle";
+import styles from "./RunDetailPage.module.css";
 
 const ACTIVE_STATUSES = ["pending", "queued", "running"];
+const LIVE_JOB = [...ACTIVE_STATUSES, "leased"];
+const FAILED = ["failed", "error", "timed_out"];
+
+function pickJob(list: Job[]) {
+  return (list.find((j) => FAILED.includes(j.status)) ?? list.find((j) => LIVE_JOB.includes(j.status)) ?? list[0])?.id ?? null;
+}
+
+function readView(): "graph" | "list" {
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem("shipyard.run.view");
+  } catch {
+    saved = null;
+  }
+  if (saved === "graph" || saved === "list") return saved;
+  return window.matchMedia("(max-width: 640px)").matches ? "list" : "graph";
+}
 
 export function RunDetailPage() {
   const { runId = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const { org, setProjectID, setError } = useWorkspace();
   const [run, setRun] = useState<PipelineRun | null>(null);
-  const [runProjectID, setRunProjectID] = useState("");
+  const [info, setInfo] = useState<OrgRun | null>(null);
   const [missing, setMissing] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobID, setJobID] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [busy, setBusy] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [rerunning, setRerunning] = useState(false);
+  const [view, setView] = useState<"graph" | "list">(readView);
+  const [copied, setCopied] = useState(false);
   const jobRef = useRef<string | null>(null);
   const inFlight = useRef(false);
   const lastSeq = useRef(0);
+  const wanted = useRef(params.get("job"));
+  const [focusLine] = useState(() => Number(params.get("line")) || undefined);
 
+  const runProjectID = info?.project_id ?? "";
   const active = !run || ACTIVE_STATUSES.includes(run.status);
+  const pipelineLabel = info?.pipeline_name || info?.pipeline_slug || "Run";
 
-  usePageTitle(run ? `Run #${run.number}` : "Run detail");
+  usePageTitle(run ? `${pipelineLabel} #${run.number}` : "Run");
 
   async function loadLogs(projectID: string, id: string, cancelled?: () => boolean) {
     if (!org) return;
@@ -60,7 +87,9 @@ export function RunDetailPage() {
       const list = detail.jobs ?? [];
       setRun(detail.run);
       setJobs(list);
-      const current = list.some((j) => j.id === jobRef.current) ? jobRef.current : (list[0]?.id ?? null);
+      const byName = wanted.current ? list.find((j) => j.name === wanted.current)?.id : undefined;
+      if (byName) wanted.current = null;
+      const current = byName ?? (list.some((j) => j.id === jobRef.current) ? jobRef.current : pickJob(list));
       if (current !== jobRef.current) selectJob(current);
       if (current) await loadLogs(projectID, current, cancelled);
     } finally {
@@ -73,25 +102,24 @@ export function RunDetailPage() {
     let cancelled = false;
     selectJob(null);
     setRun(null);
+    setInfo(null);
     setJobs([]);
-    setRunProjectID("");
     setMissing(false);
     void (async () => {
-      let owner = "";
+      let owner: OrgRun | null = null;
       try {
-        const res = await api.getOrgRun(org.id, runId);
-        owner = res.run.project_id ?? "";
+        owner = (await api.getOrgRun(org.id, runId)).run;
       } catch {
-        owner = "";
+        owner = null;
       }
       if (cancelled) return;
-      if (!owner) {
+      if (!owner?.project_id) {
         setMissing(true);
         return;
       }
-      setRunProjectID(owner);
-      setProjectID(owner);
-      await load(owner, () => cancelled).catch((err) => {
+      setInfo(owner);
+      setProjectID(owner.project_id);
+      await load(owner.project_id, () => cancelled).catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "failed to load run");
       });
     })();
@@ -115,27 +143,23 @@ export function RunDetailPage() {
     };
   }, [org?.id, runProjectID, runId, active]);
 
-  async function refresh() {
-    setRefreshing(true);
-    try {
-      await load(runProjectID);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "failed to load run");
-    } finally {
-      setRefreshing(false);
-    }
+  function updateParams(job: string, line?: number) {
+    const next = new URLSearchParams(params);
+    next.set("job", job);
+    if (line) next.set("line", String(line));
+    else next.delete("line");
+    setParams(next, { replace: true });
   }
 
   async function openJob(id: string) {
     if (!org || !runProjectID) return;
+    const picked = jobs.find((j) => j.id === id);
+    if (picked) updateParams(picked.name);
     selectJob(id);
-    setBusy(true);
     try {
       await loadLogs(runProjectID, id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to load logs");
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -152,49 +176,94 @@ export function RunDetailPage() {
     }
   }
 
+  async function rerun() {
+    if (!org || !runProjectID || !run) return;
+    setRerunning(true);
+    try {
+      const res = await api.startRun(org.id, runProjectID, run.pipeline_id, { git_ref: run.git_ref, git_sha: run.git_sha });
+      navigate(`/pipelines/runs/${res.run.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "failed to start run");
+    } finally {
+      setRerunning(false);
+    }
+  }
+
+  async function copySha() {
+    if (!run?.git_sha) return;
+    try {
+      await navigator.clipboard.writeText(run.git_sha);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  function changeView(next: "graph" | "list") {
+    setView(next);
+    try {
+      localStorage.setItem("shipyard.run.view", next);
+    } catch {
+      return;
+    }
+  }
+
   const job = jobs.find((j) => j.id === jobID) ?? null;
+  const failedJobs = jobs.filter((j) => FAILED.includes(j.status));
+  const firstError = useMemo(() => {
+    const index = logs.findIndex((l) => isErrorLine(stripAnsi(l.line ?? "")));
+    return index < 0 ? null : { line: index + 1, text: stripAnsi(logs[index].line ?? "").trim() };
+  }, [logs]);
+  const [jump, setJump] = useState<{ job: string; line: number } | null>(null);
   const now = Date.now();
 
   if (!org) {
     return <EmptyState title="Select an organization" />;
   }
 
+  const ref = run?.git_ref?.replace(/^refs\/(heads|tags)\//, "");
+  const showFailure = run && FAILED.includes(run.status);
+  const failedSelected = job && FAILED.includes(job.status);
+
   return (
     <div className={table.stack}>
-      <div className={table.backRow}>
-        <Link to="/pipelines">
-          <Icon name="chevronLeft" size={14} /> Pipelines
-        </Link>
-      </div>
       <PageHeader
-        title={run ? `Run #${run.number}` : "Run"}
+        title={run ? `${pipelineLabel} #${run.number}` : "Run"}
+        status={run ? <RunStatus status={run.status} /> : null}
         description={
-          run
-            ? [
-                run.git_ref?.replace(/^refs\/(heads|tags)\//, ""),
-                run.git_sha?.slice(0, 7),
-                run.trigger_type,
-                `started ${formatTime(run.started_at ?? run.created_at)}`,
-                run.started_at ? formatDuration(run.started_at, run.finished_at, now) : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : undefined
+          run ? (
+            <span className={styles.facts}>
+              {info?.project_name ? <span>{info.project_name}</span> : null}
+              {ref ? <span className={styles.mono}>{ref}</span> : null}
+              {run.git_sha ? (
+                <button type="button" className={styles.sha} onClick={() => void copySha()} title="Copy full commit SHA">
+                  {run.git_sha.slice(0, 7)}
+                  <Icon name={copied ? "success" : "copy"} size={12} />
+                  <span className={styles.srOnly}>{copied ? "Copied" : "Copy commit SHA"}</span>
+                </button>
+              ) : null}
+              <span>
+                {run.trigger_type || "manual"}
+                {info?.triggered_by ? ` by ${info.triggered_by}` : ""}
+              </span>
+              {run.started_at ? <span>{formatDuration(run.started_at, run.finished_at, now)}</span> : null}
+              <span>{formatTime(run.started_at ?? run.created_at)}</span>
+            </span>
+          ) : undefined
         }
         actions={
-          <>
-            {run ? <RunStatus status={run.status} /> : null}
-            {run && active ? (
+          run ? (
+            active ? (
               <Button variant="secondary" onClick={() => void cancel()} loading={busy}>
                 Cancel run
               </Button>
-            ) : null}
-            {active ? null : (
-              <Button variant="ghost" icon={<Icon name="refresh" />} onClick={() => void refresh()} loading={refreshing}>
-                Refresh
+            ) : (
+              <Button variant="secondary" icon={<Icon name="rotate" />} onClick={() => void rerun()} loading={rerunning}>
+                Re-run
               </Button>
-            )}
-          </>
+            )
+          ) : null
         }
       />
 
@@ -204,30 +273,90 @@ export function RunDetailPage() {
         <TableSkeleton />
       ) : (
         <>
-          {run.error_message ? <div className={table.error}>{run.error_message}</div> : null}
-          <Panel title="Jobs" count={jobs.length}>
-            {jobs.length ? (
+          {showFailure ? (
+            <div className={styles.failure} role="status">
+              <Icon name="danger" size={16} />
+              <div className={styles.failureText}>
+                <strong>
+                  {failedJobs.length
+                    ? `${failedJobs.map((j) => j.name).join(", ")} failed`
+                    : "Run failed"}
+                </strong>
+                {failedSelected && firstError ? (
+                  <span className={styles.mono}>
+                    line {firstError.line}: {firstError.text}
+                  </span>
+                ) : job?.error_message || run.error_message ? (
+                  <span>{job?.error_message || run.error_message}</span>
+                ) : null}
+              </div>
+              {failedSelected && firstError ? (
+                <Button
+                  variant="ghost"
+                  size="compact"
+                  onClick={() => {
+                    setJump({ job: job.id, line: firstError.line });
+                    updateParams(job.name, firstError.line);
+                  }}
+                >
+                  Show line
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          <Panel
+            title="Jobs"
+            count={jobs.length}
+            actions={
+              jobs.length > 1 ? (
+                <Segmented
+                  label="Job view"
+                  value={view}
+                  onChange={changeView}
+                  options={[
+                    { value: "graph", label: "Graph" },
+                    { value: "list", label: "List" },
+                  ]}
+                />
+              ) : null
+            }
+          >
+            {!jobs.length ? (
+              <EmptyState title="No jobs yet" description="Jobs appear once the pipeline is planned." />
+            ) : view === "graph" ? (
               <RunGraph jobs={jobs} selected={jobID} onSelect={(id) => void openJob(id)} now={now} />
             ) : (
-              <EmptyState title="No jobs yet" description="Jobs appear once the pipeline is planned." />
+              <RunJobList jobs={jobs} selected={jobID} onSelect={(id) => void openJob(id)} now={now} />
             )}
           </Panel>
           {job ? (
-            <Panel
-              title={job.name}
-              meta={<RunStatus status={job.status} />}
-              description={[
-                job.runner_labels?.length ? `runs on ${job.runner_labels.join(", ")}` : "",
-                job.started_at ? `${formatDuration(job.started_at, job.finished_at, now)}` : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            >
-              <div className={table.stackTight} style={{ padding: "0 20px 20px" }}>
-                {job.error_message ? <div className={table.error}>{job.error_message}</div> : null}
-                <LogViewer key={job.id} lines={logs} fileName={`run-${run.number}-${job.name}.log`} live={ACTIVE_STATUSES.includes(job.status) || job.status === "leased"} />
+            <section className={styles.job} aria-labelledby="job-title">
+              <div className={styles.jobHead}>
+                <h2 id="job-title" className={styles.jobTitle}>
+                  {job.name}
+                </h2>
+                <RunStatus status={job.status} />
+                <span className={styles.jobMeta}>
+                  {job.runner_name ? (
+                    <>
+                      ran on <Link to="/runners">{job.runner_name}</Link>
+                    </>
+                  ) : job.runner_labels?.length ? (
+                    `waiting for ${job.runner_labels.join(", ")}`
+                  ) : null}
+                  {job.started_at ? ` · ${formatDuration(job.started_at, job.finished_at, now)}` : null}
+                </span>
               </div>
-            </Panel>
+              {job.error_message && !showFailure ? <div className={table.error}>{job.error_message}</div> : null}
+              <LogViewer
+                key={`${job.id}:${jump?.job === job.id ? jump.line : ""}`}
+                lines={logs}
+                fileName={`${pipelineLabel}-${run.number}-${job.name}.log`}
+                live={LIVE_JOB.includes(job.status)}
+                focusLine={jump?.job === job.id ? jump.line : wanted.current === null && params.get("job") === job.name ? focusLine : undefined}
+                onLineLink={(line) => updateParams(job.name, line)}
+              />
+            </section>
           ) : null}
         </>
       )}

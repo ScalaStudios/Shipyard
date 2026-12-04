@@ -3,6 +3,7 @@ import { Button, EmptyState, Panel, StatusBadge, HoldToConfirm, Select } from "@
 import { Link } from "react-router-dom";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
+import { FormField, formStyles as form } from "../../components/FormField";
 import { PageHeader } from "../../components/PageHeader";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { api, AppNotification, DiscordIntegration } from "../../api";
@@ -114,7 +115,7 @@ export function NotificationsSettingsPage() {
     <div className={table.stack}>
       <PageHeader
         title="Notifications"
-        description="In-app inbox plus Discord channel alerts — rich embeds when builds start, succeed, or fail (Sentry-style)."
+        description="Your inbox, and the Discord channels that hear about runs."
         actions={
           <Button variant="secondary" loading={busy} onClick={() => void markAll()} disabled={unread === 0}>
             Mark all read
@@ -128,31 +129,43 @@ export function NotificationsSettingsPage() {
       >
         <div className={table.toolbar}>
           <p className={table.muted} style={{ margin: 0, maxWidth: "62ch" }}>
-            Use an incoming webhook (fastest) or a Discord bot token + channel ID. Shipyard posts color-coded embeds with run links.
+            Post run results to a channel through an incoming webhook, or a bot token and channel ID.
           </p>
         </div>
         {!org ? (
           <EmptyState title="Select an organization" />
         ) : (
-          <form className={table.toolbar} onSubmit={createDiscord} style={{ flexDirection: "column", alignItems: "stretch" }}>
-            <div className={table.formRow}>
-              <Select label="Mode" value={mode} onChange={setMode} options={[{ value: "webhook", label: "Incoming webhook" }, { value: "bot", label: "Bot token" }]} />
-              <input className={table.input} placeholder="name" value={name} onChange={(e) => setName(e.target.value)} required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" />
-              {mode === "webhook" ? (
+          <form className={form.row} onSubmit={createDiscord}>
+            <FormField label="Mode" htmlFor="discord-mode">
+              <Select id="discord-mode" label="Mode" value={mode} onChange={setMode} options={[{ value: "webhook", label: "Incoming webhook" }, { value: "bot", label: "Bot token" }]} />
+            </FormField>
+            <FormField label="Name" htmlFor="discord-name">
+              <input id="discord-name" className={table.input} placeholder="releases" value={name} onChange={(e) => setName(e.target.value)} required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" />
+            </FormField>
+            {mode === "webhook" ? (
+              <FormField label="Webhook URL" htmlFor="discord-url" hint="Stored encrypted and never shown again.">
                 <input
+                  id="discord-url"
                   className={table.input}
-                  style={{ minWidth: 280 }}
+                  type="password"
+                  autoComplete="off"
                   placeholder="https://discord.com/api/webhooks/…"
                   value={webhookURL}
                   onChange={(e) => setWebhookURL(e.target.value)}
                   required
                 />
-              ) : (
-                <>
-                  <input className={table.input} type="password" placeholder="bot token" value={botToken} onChange={(e) => setBotToken(e.target.value)} required />
-                  <input className={table.input} placeholder="channel id" value={channelID} onChange={(e) => setChannelID(e.target.value)} required />
-                </>
-              )}
+              </FormField>
+            ) : (
+              <>
+                <FormField label="Bot token" htmlFor="discord-token" hint="Stored encrypted and never shown again.">
+                  <input id="discord-token" className={table.input} type="password" autoComplete="off" value={botToken} onChange={(e) => setBotToken(e.target.value)} required />
+                </FormField>
+                <FormField label="Channel ID" htmlFor="discord-channel">
+                  <input id="discord-channel" className={table.input} value={channelID} onChange={(e) => setChannelID(e.target.value)} required />
+                </FormField>
+              </>
+            )}
+            <div className={form.action}>
               <Button type="submit" variant="primary" loading={busy}>
                 Connect Discord
               </Button>
@@ -216,7 +229,7 @@ export function NotificationsSettingsPage() {
                   <td>
                     {n.href ? <Link to={n.href}>Open</Link> : null}{" "}
                     {!n.read_at ? (
-                      <Button variant="secondary" size="compact" onClick={() => void markOne(n.id)}>
+                      <Button variant="ghost" size="compact" onClick={() => void markOne(n.id)}>
                         Mark read
                       </Button>
                     ) : null}

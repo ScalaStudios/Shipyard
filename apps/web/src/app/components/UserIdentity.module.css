@@ -20,7 +20,6 @@
 }
 
 .identity[data-size="lg"] .name {
-  font-family: var(--sy-font-display);
   font-size: var(--sy-text-lg-size);
   line-height: 1.34;
   font-weight: 600;

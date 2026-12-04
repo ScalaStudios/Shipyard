@@ -1,0 +1,32 @@
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid var(--sy-color-border-default);
+  border-radius: var(--sy-radius-control);
+  background: var(--sy-color-bg-subtle);
+}
+
+.segmented button {
+  height: 28px;
+  padding: 0 var(--sy-space-3);
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--sy-color-text-muted);
+  font: inherit;
+  font-size: var(--sy-text-sm-size);
+  cursor: pointer;
+}
+
+.segmented button:hover {
+  color: var(--sy-color-text-primary);
+}
+
+.segmented button[aria-checked="true"] {
+  background: var(--sy-color-bg-raised);
+  color: var(--sy-color-text-primary);
+  box-shadow: 0 0 0 1px var(--sy-color-border-strong);
+}

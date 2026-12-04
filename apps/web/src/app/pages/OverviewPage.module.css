@@ -45,7 +45,7 @@
   align-items: center;
   gap: var(--sy-space-3);
   min-height: 44px;
-  padding: var(--sy-space-2) 20px;
+  padding: var(--sy-space-2) var(--sy-space-4);
   border-top: 1px solid var(--sy-color-border-default);
 }
 

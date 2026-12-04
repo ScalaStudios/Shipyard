@@ -7,7 +7,7 @@
   min-height: var(--sy-control-height-default);
   padding: 0 var(--sy-space-4);
   border-radius: var(--sy-radius-control);
-  border: 1px solid var(--sy-color-border-control);
+  border: 1px solid var(--sy-color-border-strong);
   background: transparent;
   color: var(--sy-color-text-primary);
   font-size: var(--sy-text-sm-size);
@@ -41,7 +41,7 @@
 }
 
 .primary {
-  border-color: transparent;
+  border-color: var(--sy-color-action-fill-border);
   background: var(--sy-color-action-fill);
   color: var(--sy-color-on-action);
 }

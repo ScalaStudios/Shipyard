@@ -29,15 +29,16 @@ const LABELS: Record<string, string> = {
 const ID = /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 
 export function buildPathSegments({ orgSlug, pathname }: { orgSlug?: string; pathname: string }): PathSegment[] {
-  const segments: PathSegment[] = [{ label: orgSlug || "Shipyard", to: orgSlug ? "/projects" : undefined }];
   const parts = pathname.split("/").filter(Boolean);
+  const personal = parts[0] === "account" || parts[0] === "admin";
+  const segments: PathSegment[] = personal ? [] : [{ label: orgSlug || "Shipyard", to: orgSlug ? "/projects" : undefined }];
   if (parts.length === 0) return [...segments, { label: "Overview" }];
   let path = "";
   parts.forEach((part, index) => {
     path += `/${part}`;
     if (part === "runs" && ID.test(parts[index + 1] ?? "")) return;
     const nav = index === 0 ? NAV_ITEMS.find((item) => item.to === path) : undefined;
-    const label = nav?.label ?? LABELS[part] ?? (ID.test(part) ? part.slice(0, 8) : part.replace(/-/g, " "));
+    const label = nav?.label ?? LABELS[part] ?? (ID.test(part) ? (parts[index - 1] === "runs" ? "Run" : "Details") : part.replace(/-/g, " "));
     segments.push({ label, to: path });
   });
   return segments;

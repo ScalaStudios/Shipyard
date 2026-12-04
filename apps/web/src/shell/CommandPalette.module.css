@@ -36,7 +36,7 @@
   border: 0;
   background: transparent;
   color: var(--sy-color-text-primary);
-  font-size: 15px;
+  font-size: 14px;
   outline: none;
 }
 
@@ -63,11 +63,9 @@
 .group {
   padding: var(--sy-space-3) var(--sy-space-3) var(--sy-space-2);
   color: var(--sy-color-text-faint);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.2;
   font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
 }
 
 .option {
@@ -88,7 +86,7 @@
 
 .label {
   flex: 0 0 auto;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
 }
 

@@ -78,6 +78,8 @@ export type OrgRun = PipelineRun & {
   project_slug: string;
   project_name: string;
   pipeline_slug: string;
+  pipeline_name?: string;
+  triggered_by?: string;
 };
 
 export type Job = {
@@ -87,6 +89,7 @@ export type Job = {
   status: string;
   needs?: string[];
   runner_labels?: string[];
+  runner_name?: string;
   error_message?: string;
   created_at?: string;
   started_at?: string;
@@ -410,10 +413,10 @@ export const api = {
     request<{ runs: PipelineRun[] }>(`/api/v1/orgs/${orgID}/projects/${projectID}/runs`),
   listOrgRuns: (orgID: string, limit = 100) => request<{ runs: OrgRun[] }>(`/api/v1/orgs/${orgID}/runs?limit=${limit}`),
   getOrgRun: (orgID: string, runID: string) => request<{ run: OrgRun }>(`/api/v1/orgs/${orgID}/runs/${runID}`),
-  startRun: (orgID: string, projectID: string, pipelineID: string) =>
+  startRun: (orgID: string, projectID: string, pipelineID: string, at?: { git_ref?: string; git_sha?: string }) =>
     request<{ run: PipelineRun }>(`/api/v1/orgs/${orgID}/projects/${projectID}/pipelines/${pipelineID}/runs`, {
       method: "POST",
-      body: "{}",
+      body: JSON.stringify(at ?? {}),
     }),
   getRun: (orgID: string, projectID: string, runID: string) =>
     request<{ run: PipelineRun; jobs: Job[] }>(`/api/v1/orgs/${orgID}/projects/${projectID}/runs/${runID}`),

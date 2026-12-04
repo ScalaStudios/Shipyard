@@ -1,4 +1,6 @@
 import {
+  Maximize4,
+  TextalignJustifyleft,
   Activity,
   Add,
   ArrowDown2,
@@ -105,6 +107,8 @@ const ICONS = {
   eyeOff: EyeSlash,
   filter: Filter,
   more: More,
+  maximize: Maximize4,
+  wrap: TextalignJustifyleft,
   clock: Clock,
   calendar: Calendar,
   chevronDown: ArrowDown2,

@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, EmptyState, Panel, RunStatus, Select } from "@shipyard/ui";
+import { Button, EmptyState, HoldToConfirm, Panel, RunStatus, Select } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
@@ -12,14 +12,16 @@ import { api, Deployment, Environment, Release } from "../api";
 import { formatTime } from "../lib/format";
 import { usePageTitle } from "../lib/usePageTitle";
 
+const PROTECTED = /^prod(uction)?$|^live$/;
+
 export function DeploymentsPage() {
   usePageTitle("Deployments");
   const { org, project, setError } = useWorkspace();
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [releases, setReleases] = useState<Release[]>([]);
-  const [envSlug, setEnvSlug] = useState("staging");
-  const [envName, setEnvName] = useState("Staging");
+  const [envSlug, setEnvSlug] = useState("");
+  const [envName, setEnvName] = useState("");
   const [deployPipelineSlug, setDeployPipelineSlug] = useState("");
   const [environmentID, setEnvironmentID] = useState("");
   const [releaseID, setReleaseID] = useState("");
@@ -45,7 +47,7 @@ export function DeploymentsPage() {
       setDeployments(d.deployments ?? []);
       setEnvironments(envList);
       setReleases(releaseList);
-      setEnvironmentID((prev) => (envList.some((x) => x.id === prev) ? prev : (envList[0]?.id ?? "")));
+      setEnvironmentID((prev) => (envList.some((x) => x.id === prev) ? prev : envList.length === 1 && !PROTECTED.test(envList[0].slug) ? envList[0].id : ""));
       setReleaseID((prev) => (releaseList.some((x) => x.id === prev) ? prev : (releaseList[0]?.id ?? "")));
     } finally {
       setLoading(false);
@@ -71,9 +73,9 @@ export function DeploymentsPage() {
     }
   }
 
-  async function deploy(event: FormEvent) {
-    event.preventDefault();
-    if (!org || !project) return;
+  async function deploy(event?: FormEvent) {
+    event?.preventDefault();
+    if (!org || !project || !environmentID || !releaseID) return;
     setBusy(true);
     try {
       await api.createDeployment(org.id, project.id, { environment_id: environmentID, release_id: releaseID });
@@ -87,6 +89,12 @@ export function DeploymentsPage() {
 
   const envNameByID = Object.fromEntries(environments.map((e) => [e.id, e.name]));
   const releaseByID = Object.fromEntries(releases.map((r) => [r.id, r.version]));
+  const currentByEnv = Object.fromEntries(
+    environments.map((e) => [e.id, deployments.find((d) => d.environment_id === e.id && d.status === "succeeded")]),
+  );
+  const targetEnv = environments.find((e) => e.id === environmentID);
+  const targetRelease = releaseByID[releaseID];
+  const guarded = !!targetEnv && PROTECTED.test(targetEnv.slug);
 
   return (
     <div className={table.stack}>
@@ -102,6 +110,7 @@ export function DeploymentsPage() {
                   id="env-name-key"
                   className={table.input}
                   value={envSlug}
+                  placeholder="staging"
                   onChange={(e) => setEnvSlug(e.target.value)}
                   required
                   pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?"
@@ -112,6 +121,7 @@ export function DeploymentsPage() {
                   id="env-name"
                   className={table.input}
                   value={envName}
+                  placeholder="Staging"
                   onChange={(e) => setEnvName(e.target.value)}
                   required
                 />
@@ -140,7 +150,8 @@ export function DeploymentsPage() {
                   <tr>
                     <th>Name</th>
                     <th>Display name</th>
-                    <th>Created</th>
+                    <th>Current release</th>
+                    <th className={table.wide}>Created</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -148,7 +159,8 @@ export function DeploymentsPage() {
                     <tr key={e.id}>
                       <td className="mono">{e.slug}</td>
                       <td>{e.name}</td>
-                      <td className={table.muted}>{formatTime(e.created_at)}</td>
+                      <td className="mono">{currentByEnv[e.id] ? releaseByID[currentByEnv[e.id]!.release_id] ?? "—" : <span className={table.muted}>none</span>}</td>
+                      <td className={`${table.muted} ${table.wide}`}>{formatTime(e.created_at)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -159,15 +171,21 @@ export function DeploymentsPage() {
           <Panel title="Deployments" count={deployments.length}>
             <form className={form.row} onSubmit={deploy}>
               <FormField label="Environment" htmlFor="deploy-env">
-                <Select id="deploy-env" label="Environment" value={environmentID} onChange={setEnvironmentID} options={environments.map((e) => ({ value: e.id, label: e.name }))} />
+                <Select id="deploy-env" label="Environment" placeholder="Choose environment" value={environmentID} onChange={setEnvironmentID} options={environments.map((e) => ({ value: e.id, label: e.name }))} />
               </FormField>
               <FormField label="Release" htmlFor="deploy-release">
                 <Select id="deploy-release" label="Release" value={releaseID} onChange={setReleaseID} options={releases.map((r) => ({ value: r.id, label: r.version }))} />
               </FormField>
               <div className={form.action}>
-                <Button type="submit" variant="primary" loading={busy} disabled={!environmentID || !releaseID}>
-                  Deploy
-                </Button>
+                {guarded ? (
+                  <HoldToConfirm doneLabel="Deploying" disabled={busy || !releaseID} onConfirm={() => void deploy()}>
+                    Hold to deploy {targetRelease ?? ""} to {targetEnv?.name}
+                  </HoldToConfirm>
+                ) : (
+                  <Button type="submit" variant="primary" loading={busy} disabled={!environmentID || !releaseID}>
+                    Deploy
+                  </Button>
+                )}
               </div>
             </form>
             {loading ? (

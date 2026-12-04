@@ -11,7 +11,7 @@
   --sy-color-bg-selected: rgba(255, 255, 255, 0.07);
   --sy-color-border-default: #2b2b2b;
   --sy-color-border-strong: #3d3d3d;
-  --sy-color-border-control: #474747;
+  --sy-color-border-control: #6b6b6b;
   --sy-color-text-primary: #f2f2f2;
   --sy-color-text-muted: #a3a3a3;
   --sy-color-text-faint: #858585;
@@ -36,6 +36,8 @@
   --sy-color-danger-fill-hover: #f2555a;
   --sy-color-focus-ring: #f79544;
   --sy-color-scrim: rgba(0, 0, 0, 0.6);
+  --sy-color-action-fill-border: transparent;
+  --sy-color-bg-input: #121212;
 
   --sy-shadow-float: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --sy-shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
@@ -44,43 +46,45 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --sy-color-bg-canvas: #fafafa;
-  --sy-color-bg-sidebar: #f4f4f4;
+  --sy-color-bg-canvas: #f3f3f3;
+  --sy-color-bg-sidebar: #ececec;
   --sy-color-bg-surface: #ffffff;
-  --sy-color-bg-subtle: #f6f6f6;
+  --sy-color-bg-subtle: #f7f7f7;
   --sy-color-bg-raised: #ffffff;
   --sy-color-bg-hover: rgba(0, 0, 0, 0.04);
   --sy-color-bg-press: rgba(0, 0, 0, 0.07);
-  --sy-color-bg-selected: rgba(0, 0, 0, 0.055);
-  --sy-color-border-default: #e4e4e4;
-  --sy-color-border-strong: #d0d0d0;
-  --sy-color-border-control: #c4c4c4;
-  --sy-color-text-primary: #171717;
-  --sy-color-text-muted: #525252;
-  --sy-color-text-faint: #666666;
-  --sy-color-text-disabled: #a3a3a3;
-  --sy-color-link: #a84f0c;
-  --sy-color-action-primary: #a84f0c;
+  --sy-color-bg-selected: #e4e4e4;
+  --sy-color-border-default: #dcdcdc;
+  --sy-color-border-strong: #c2c2c2;
+  --sy-color-border-control: #8a8a8a;
+  --sy-color-text-primary: #141414;
+  --sy-color-text-muted: #4a4a4a;
+  --sy-color-text-faint: #636363;
+  --sy-color-text-disabled: #a0a0a0;
+  --sy-color-link: #a34a08;
+  --sy-color-action-primary: #a34a08;
   --sy-color-action-fill: #f79544;
   --sy-color-action-fill-hover: #f08a35;
   --sy-color-action-fill-active: #e5823a;
   --sy-color-on-action: #121212;
-  --sy-color-accent-gold: #8a5d00;
+  --sy-color-accent-gold: #7f5600;
   --sy-color-accent-subtle: rgba(247, 149, 68, 0.14);
-  --sy-color-status-success: #177a4c;
-  --sy-color-status-warning: #8a5d00;
-  --sy-color-status-danger: #c8292f;
-  --sy-color-status-info: #2459b8;
-  --sy-color-status-success-container: #eaf5ef;
-  --sy-color-status-warning-container: #f8f1e1;
-  --sy-color-status-danger-container: #fbeaea;
-  --sy-color-status-info-container: #eaf0fa;
-  --sy-color-danger-fill: #c8292f;
+  --sy-color-status-success: #14724a;
+  --sy-color-status-warning: #7f5600;
+  --sy-color-status-danger: #bf2229;
+  --sy-color-status-info: #1f55b3;
+  --sy-color-status-success-container: #e7f3ec;
+  --sy-color-status-warning-container: #f7eedb;
+  --sy-color-status-danger-container: #fbe7e7;
+  --sy-color-status-info-container: #e7eefa;
+  --sy-color-danger-fill: #bf2229;
   --sy-color-danger-fill-hover: #ad2026;
-  --sy-color-focus-ring: #a84f0c;
+  --sy-color-focus-ring: #a34a08;
   --sy-color-scrim: rgba(0, 0, 0, 0.32);
+  --sy-color-action-fill-border: #c8661f;
+  --sy-color-bg-input: #ffffff;
 
-  --sy-shadow-float: 0 8px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --sy-shadow-float: 0 8px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px #dcdcdc;
   --sy-shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 
@@ -98,6 +102,12 @@
   --sy-color-terminal-bg: #0e0e0e;
   --sy-color-terminal-border: #2b2b2b;
   --sy-color-terminal-text: #d4d4d4;
+  --sy-color-terminal-toolbar: #171717;
+  --sy-color-terminal-field: #0e0e0e;
+  --sy-color-terminal-field-border: #3d3d3d;
+  --sy-color-terminal-gutter: #8a8a8a;
+  --sy-color-terminal-muted: #a3a3a3;
+  --sy-color-terminal-hover: rgba(255, 255, 255, 0.04);
 
   --sy-radius-tag: 2px;
   --sy-radius-check: 4px;
@@ -118,7 +128,7 @@
   --sy-text-sm-leading: 20px;
   --sy-text-md-size: 14px;
   --sy-text-md-leading: 22px;
-  --sy-text-lg-size: 17px;
+  --sy-text-lg-size: 15px;
   --sy-text-lg-leading: 1.34;
   --sy-text-xl-size: 22px;
   --sy-text-xl-leading: 1.26;
@@ -154,13 +164,6 @@ body {
   background: var(--sy-color-bg-canvas);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-}
-
-h1,
-h2,
-h3,
-h4 {
-  font-family: var(--sy-font-display);
 }
 
 button,

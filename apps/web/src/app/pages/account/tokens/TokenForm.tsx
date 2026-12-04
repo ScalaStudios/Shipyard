@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Button, Icon } from "@shipyard/ui";
+import { Button, Icon, Segmented } from "@shipyard/ui";
 import { api, type Organization, type PermissionDefinition, type TokenInput } from "../../../api";
 import { formatDate } from "../../../lib/format";
 import styles from "./TokenForm.module.css";
@@ -138,16 +138,12 @@ export function TokenForm({
           </label>
           <div className={styles.field}>
             <span id="expiry-label">Expiration</span>
-            <div className={styles.segmented} role="radiogroup" aria-labelledby="expiry-label">
-              {EXPIRY_PRESETS.map((d) => (
-                <button key={d} type="button" role="radio" aria-checked={days === d} onClick={() => setDays(d)}>
-                  {d === 365 ? "1 year" : `${d} days`}
-                </button>
-              ))}
-              <button type="button" role="radio" aria-checked={days === "custom"} onClick={() => setDays("custom")}>
-                Custom
-              </button>
-            </div>
+            <Segmented
+              labelledBy="expiry-label"
+              value={days}
+              onChange={setDays}
+              options={[...EXPIRY_PRESETS.map((d) => ({ value: d as number | "custom", label: d === 365 ? "1 year" : `${d} days` })), { value: "custom" as const, label: "Custom" }]}
+            />
             {days === "custom" ? (
               <input
                 type="date"
