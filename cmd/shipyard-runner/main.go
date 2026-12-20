@@ -515,7 +515,7 @@ func execCheckout(ctx context.Context, client *http.Client, serverURL, token str
 		"SHIPYARD_GIT_TOKEN="+job.Repo.Token,
 	)
 	git := func(args ...string) (int, error) {
-		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "credential.helper="}, args...)...)
 		cmd.Dir = ws
 		cmd.Env = env
 		cmd.WaitDelay = 5 * time.Second
