@@ -57,12 +57,22 @@
   cursor: pointer;
 }
 
+.identity {
+  display: grid;
+  min-width: 0;
+}
+
 .node strong,
-.name {
+.name,
+.detail {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.node strong,
+.name {
   font-size: var(--sy-text-sm-size);
   line-height: 20px;
   font-weight: 500;

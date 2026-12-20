@@ -45,6 +45,7 @@ export function LogViewer({
   jump,
   lineHref,
   onLineLink,
+  onRefresh,
 }: {
   lines: LogLine[];
   fileName: string;
@@ -54,6 +55,7 @@ export function LogViewer({
   jump: number;
   lineHref: (line: number) => string;
   onLineLink: (line: number) => void;
+  onRefresh?: () => void;
 }) {
   const viewer = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement | null>(null);
@@ -106,7 +108,7 @@ export function LogViewer({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setFull(false);
       if (e.key !== "Tab") return;
-      const controls = viewer.current?.querySelectorAll<HTMLElement>("input, button:enabled, [tabindex='0']");
+      const controls = viewer.current?.querySelectorAll<HTMLElement>("input, button:enabled, a[href], [tabindex='0']");
       if (!controls?.length) return;
       const start = controls[0];
       const end = controls[controls.length - 1];
@@ -267,6 +269,11 @@ export function LogViewer({
             {follow ? "Following" : "Follow"}
           </button>
         ) : null}
+        {onRefresh ? (
+          <button type="button" className={styles.tool} aria-label="Refresh log" title="Refresh log" disabled={loading} onClick={onRefresh}>
+            <Icon name="refresh" size={16} />
+          </button>
+        ) : null}
         {hasTimes ? (
           <button type="button" className={styles.tool} aria-pressed={times} aria-label="Show timestamps" title="Timestamps" onClick={toggleTimes}>
             <Icon name="clock" size={16} />
@@ -320,7 +327,6 @@ export function LogViewer({
                 >
                   <a
                     className={styles.number}
-                    tabIndex={index === (current >= 0 ? current : target >= 0 ? target : 0) ? 0 : -1}
                     href={lineHref(index + 1)}
                     aria-label={`Line ${index + 1}`}
                     onClick={(e) => {

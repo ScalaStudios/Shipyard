@@ -65,6 +65,7 @@ export function RunGraph({ groups, selected, onSelect, now }: JobPickerProps & {
         const parallel = group.length > 1;
         const label = parallel ? `${group.length} parallel jobs` : first.name;
         let detail = formatDuration(first.started_at, first.finished_at, now) || first.status;
+        if (!parallel && first.runner_name) detail = `${first.runner_name} · ${detail}`;
         if (parallel) {
           const complete = group.filter((job) => !isLive(job)).length;
           const passed = group.filter((job) => job.status === "succeeded").length;
@@ -83,7 +84,7 @@ export function RunGraph({ groups, selected, onSelect, now }: JobPickerProps & {
                 <RunStatus status={first.status} iconOnly size={32} />
               </span>
               <strong>{label}</strong>
-              <span className={styles.detail}>{detail}</span>
+              <span className={styles.detail} title={detail}>{detail}</span>
             </button>
           </li>
         );
@@ -129,7 +130,10 @@ export function RunJobList({ jobs, selected, onSelect, now }: JobPickerProps & {
               onClick={() => onSelect(job.id)}
             >
               <RunStatus status={job.status} iconOnly size={20} />
-              <span className={styles.name}>{job.name}</span>
+              <span className={styles.identity}>
+                <span className={styles.name}>{job.name}</span>
+                {job.runner_name ? <span className={styles.detail}>{job.runner_name}</span> : null}
+              </span>
               <span className={styles.detail}>{formatDuration(job.started_at, job.finished_at, now) || job.status}</span>
             </button>
           </li>

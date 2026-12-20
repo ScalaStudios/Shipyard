@@ -57,15 +57,17 @@ export function WorkspaceProvider({ user, children }: { user: User; children: Re
     setOrgs(res.organizations ?? []);
   }, []);
 
+  const currentOrgID = useRef(org?.id);
   const projectRequest = useRef(0);
   const refreshProjects = useCallback(async () => {
+    if (!org || org.id !== currentOrgID.current) return;
     const request = ++projectRequest.current;
-    if (!org) {
-      setProjects([]);
-      return;
+    try {
+      const res = await api.listProjects(org.id);
+      if (request === projectRequest.current && org.id === currentOrgID.current) setProjects(res.projects ?? []);
+    } catch (err) {
+      if (request === projectRequest.current && org.id === currentOrgID.current) throw err;
     }
-    const res = await api.listProjects(org.id);
-    if (request === projectRequest.current) setProjects(res.projects ?? []);
   }, [org]);
 
   useEffect(() => {
@@ -76,14 +78,16 @@ export function WorkspaceProvider({ user, children }: { user: User; children: Re
   }, [refreshOrgs]);
 
   useEffect(() => {
+    currentOrgID.current = org?.id;
     if (!org) {
+      projectRequest.current++;
       setProjects([]);
       return;
     }
     localStorage.setItem(ORG_KEY, org.id);
-    if (orgID !== org.id) setOrgIDState(org.id);
+    setOrgIDState(org.id);
     void refreshProjects().catch((err) => setError(err instanceof Error ? err.message : "failed to load projects"));
-  }, [org, orgID, refreshProjects]);
+  }, [org, refreshProjects]);
 
   useEffect(() => {
     if (!projectID) return;
@@ -99,6 +103,8 @@ export function WorkspaceProvider({ user, children }: { user: User; children: Re
   }, [project]);
 
   const setOrgID = useCallback((id: string) => {
+    if (id === currentOrgID.current) return;
+    currentOrgID.current = id;
     projectRequest.current++;
     setProjects([]);
     setOrgIDState(id);

@@ -28,24 +28,18 @@ export function RunDetailPage() {
   const { runId = "" } = useParams();
   const [params] = useSearchParams();
   const target = params.get("org");
-  const { org, orgs, loading, setOrgID } = useWorkspace();
-  const switching = target && target !== org?.id;
-  const available = orgs.some((item) => item.id === target);
+  const { org, orgs, loading } = useWorkspace();
+  const selected = target ? orgs.find((item) => item.id === target) : org;
 
-  useEffect(() => {
-    if (target && switching && available) setOrgID(target);
-  }, [target, switching, available, setOrgID]);
-
-  if (loading || (switching && available)) return <TableSkeleton />;
-  if (switching) return <EmptyState title="Organization unavailable" />;
-  if (!org) return <EmptyState title="Select an organization" />;
-  return <RunDetail key={`${org.id}:${runId}`} runId={runId} />;
+  if (loading) return <TableSkeleton />;
+  if (!selected) return <EmptyState title={target ? "Organization unavailable" : "Select an organization"} />;
+  return <RunDetail key={`${selected.id}:${runId}`} orgID={selected.id} runId={runId} />;
 }
 
-function RunDetail({ runId }: { runId: string }) {
+function RunDetail({ orgID, runId }: { orgID: string; runId: string }) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const { org, setProjectID, setError } = useWorkspace();
+  const { setOrgID, setProjectID, setError } = useWorkspace();
   const [run, setRun] = useState<PipelineRun | null>(null);
   const [info, setInfo] = useState<OrgRun | null>(null);
   const [missing, setMissing] = useState(false);
@@ -70,10 +64,9 @@ function RunDetail({ runId }: { runId: string }) {
   const job = ordered.find((item) => item.name === selectedName) ?? primaryJob(ordered);
 
   async function load(projectID: string, cancelled?: () => boolean) {
-    if (!org || !projectID || !runId) return;
     inFlight.current = true;
     try {
-      const detail = await api.getRun(org.id, projectID, runId);
+      const detail = await api.getRun(orgID, projectID, runId);
       if (cancelled?.()) return;
       setRun(detail.run);
       setJobs(detail.jobs ?? []);
@@ -83,12 +76,12 @@ function RunDetail({ runId }: { runId: string }) {
   }
 
   useEffect(() => {
-    if (!org || !runId) return;
+    if (!runId) return;
     let cancelled = false;
     void (async () => {
       let owner: OrgRun | null = null;
       try {
-        owner = (await api.getOrgRun(org.id, runId)).run;
+        owner = (await api.getOrgRun(orgID, runId)).run;
       } catch {
         owner = null;
       }
@@ -97,16 +90,23 @@ function RunDetail({ runId }: { runId: string }) {
         setMissing(true);
         return;
       }
+      try {
+        await load(owner.project_id, () => cancelled);
+      } catch (err) {
+        if (cancelled) return;
+        setMissing(true);
+        setError(err instanceof Error ? err.message : "failed to load run");
+        return;
+      }
+      if (cancelled) return;
       setInfo(owner);
+      setOrgID(orgID);
       setProjectID(owner.project_id);
-      await load(owner.project_id, () => cancelled).catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "failed to load run");
-      });
     })();
     return () => {
       cancelled = true;
     };
-  }, [org?.id, runId]);
+  }, [orgID, runId]);
 
   useEffect(() => {
     if (!active || !runProjectID) return;
@@ -121,11 +121,11 @@ function RunDetail({ runId }: { runId: string }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [org?.id, runProjectID, runId, active]);
+  }, [orgID, runProjectID, runId, active]);
 
   function jobSearch(name: string, line?: number) {
     const next = new URLSearchParams(params);
-    if (org) next.set("org", org.id);
+    next.set("org", orgID);
     next.set("job", name);
     if (line) next.set("line", String(line));
     else next.delete("line");
@@ -138,10 +138,10 @@ function RunDetail({ runId }: { runId: string }) {
   }
 
   async function cancel() {
-    if (!org || !runProjectID || !run) return;
+    if (!runProjectID || !run) return;
     setBusy(true);
     try {
-      await api.cancelRun(org.id, runProjectID, run.id);
+      await api.cancelRun(orgID, runProjectID, run.id);
       await load(runProjectID);
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to cancel run");
@@ -151,10 +151,10 @@ function RunDetail({ runId }: { runId: string }) {
   }
 
   async function rerun() {
-    if (!org || !runProjectID || !run) return;
+    if (!runProjectID || !run) return;
     setRerunning(true);
     try {
-      const res = await api.startRun(org.id, runProjectID, run.pipeline_id, { git_ref: run.git_ref, git_sha: run.git_sha });
+      const res = await api.startRun(orgID, runProjectID, run.pipeline_id, { git_ref: run.git_ref, git_sha: run.git_sha });
       navigate(`/pipelines/runs/${res.run.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to start run");
@@ -189,10 +189,6 @@ function RunDetail({ runId }: { runId: string }) {
   const rail = view === "list" ? ordered : group;
   const showRail = rail.length > 1;
   const now = Date.now();
-
-  if (!org) {
-    return <EmptyState title="Select an organization" />;
-  }
 
   const ref = formatRef(run?.git_ref);
   const live = job && isLive(job);
@@ -295,9 +291,10 @@ function RunDetail({ runId }: { runId: string }) {
               <JobConsole
                 key={job.id}
                 job={job}
-                orgID={org.id}
+                orgID={orgID}
                 projectID={runProjectID}
-                runError={failedJobs.length === 0 ? run.error_message : undefined}
+                runActive={active}
+                runError={run.error_message}
                 fileName={`${pipelineLabel}-${run.number}-${job.name}.log`}
                 focusLine={job.name === selectedName ? focusLine : undefined}
                 lineHref={(line) => `?${jobSearch(job.name, line)}`}
@@ -313,10 +310,11 @@ function RunDetail({ runId }: { runId: string }) {
   );
 }
 
-function JobConsole({ job, orgID, projectID, runError, fileName, focusLine, lineHref, onLineLink }: {
+function JobConsole({ job, orgID, projectID, runActive, runError, fileName, focusLine, lineHref, onLineLink }: {
   job: Job;
   orgID: string;
   projectID: string;
+  runActive: boolean;
   runError?: string;
   fileName: string;
   focusLine?: number;
@@ -324,6 +322,7 @@ function JobConsole({ job, orgID, projectID, runError, fileName, focusLine, line
   onLineLink: (line: number) => void;
 }) {
   const live = isLive(job);
+  const polling = live || runActive;
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [logError, setLogError] = useState("");
   const [logLoading, setLogLoading] = useState(true);
@@ -335,7 +334,7 @@ function JobConsole({ job, orgID, projectID, runError, fileName, focusLine, line
     let cancelled = false;
     let timer: number;
     async function readLogs() {
-      if (!cursor.current) setLogLoading(true);
+      if (!cursor.current || !polling) setLogLoading(true);
       try {
         for (;;) {
           const res = await api.jobLogs(orgID, projectID, job.id, cursor.current);
@@ -354,7 +353,7 @@ function JobConsole({ job, orgID, projectID, runError, fileName, focusLine, line
       } finally {
         if (!cancelled) {
           setLogLoading(false);
-          if (live) timer = window.setTimeout(readLogs, 2500);
+          if (polling) timer = window.setTimeout(readLogs, 2500);
         }
       }
     }
@@ -363,7 +362,7 @@ function JobConsole({ job, orgID, projectID, runError, fileName, focusLine, line
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [orgID, projectID, job.id, live, retry]);
+  }, [orgID, projectID, job.id, polling, retry]);
 
   const firstError = useMemo(() => {
     const index = logs.findIndex((l) => isErrorLine(stripAnsi(l.line ?? "")));
@@ -404,6 +403,7 @@ function JobConsole({ job, orgID, projectID, runError, fileName, focusLine, line
           loading={logLoading}
           fileName={fileName}
           live={live}
+          onRefresh={polling ? undefined : () => setRetry((count) => count + 1)}
           focusLine={focusLine ?? (failed ? firstError?.line : undefined)}
           jump={jump}
           lineHref={lineHref}
