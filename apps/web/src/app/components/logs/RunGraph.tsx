@@ -1,4 +1,5 @@
-import { RunStatus } from "@shipyard/ui";
+import { useEffect, useRef, useState } from "react";
+import { Icon, RunStatus } from "@shipyard/ui";
 import type { Job } from "../../api";
 import { formatDuration } from "../../lib/format";
 import styles from "./RunGraph.module.css";
@@ -21,55 +22,120 @@ export function stages(jobs: Job[]): Job[][] {
   return out.filter(Boolean);
 }
 
-const FAILED = ["failed", "error", "timed_out", "cancelled"];
+const FAILED = ["failed", "error", "timed_out"];
+const RUNNING = ["running", "leased", "leasing"];
+const WAITING = ["queued", "pending"];
 
-export function RunGraph({ jobs, selected, onSelect, now }: { jobs: Job[]; selected: string | null; onSelect: (id: string) => void; now: number }) {
-  const columns = stages(jobs);
+export function isFailure(job: Job) {
+  return FAILED.includes(job.status);
+}
+
+export function isLive(job: Job) {
+  return RUNNING.includes(job.status) || WAITING.includes(job.status);
+}
+
+export function primaryJob(jobs: Job[]) {
+  return jobs.find(isFailure)
+    ?? jobs.find((job) => RUNNING.includes(job.status))
+    ?? jobs.find(isLive)
+    ?? jobs.find((job) => ["canceled", "cancelled"].includes(job.status))
+    ?? jobs[jobs.length - 1];
+}
+
+type JobPickerProps = {
+  selected: string;
+  onSelect: (id: string) => void;
+  now: number;
+};
+
+export function RunGraph({ groups, selected, onSelect, now }: JobPickerProps & { groups: Job[][] }) {
+  const track = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const el = track.current;
+    const active = el?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    const stage = active?.parentElement;
+    if (el && stage) el.scrollLeft = stage.offsetLeft - (el.clientWidth - stage.offsetWidth) / 2;
+  }, [selected]);
+
   return (
-    <div className={styles.graph} role="list" aria-label="Jobs in dependency order">
-      {columns.map((column, i) => (
-        <div key={i} className={styles.stage} role="listitem">
-          {column.map((job) => (
+    <ol ref={track} className={styles.graph} aria-label="Jobs in dependency order">
+      {groups.map((group) => {
+        const first = primaryJob(group);
+        const current = group.find((job) => job.id === selected);
+        const parallel = group.length > 1;
+        const label = parallel ? `${group.length} parallel jobs` : first.name;
+        let detail = formatDuration(first.started_at, first.finished_at, now) || first.status;
+        if (parallel) {
+          const complete = group.filter((job) => !isLive(job)).length;
+          const passed = group.filter((job) => job.status === "succeeded").length;
+          detail = complete === group.length ? `${passed} passed` : `${complete} of ${group.length} finished`;
+        }
+        return (
+          <li key={group[0].id} className={styles.stage} data-status={first.status}>
             <button
-              key={job.id}
               type="button"
               className={styles.node}
-              aria-pressed={selected === job.id}
-              data-failed={FAILED.includes(job.status) || undefined}
-              onClick={() => onSelect(job.id)}
+              aria-pressed={!!current}
+              onClick={() => onSelect(current?.id ?? first.id)}
+              title={label}
             >
-              <span className={styles.nodeMain}>
-                <RunStatus status={job.status} label={job.name} />
-                <span className={styles.duration}>{formatDuration(job.started_at, job.finished_at, now)}</span>
+              <span className={styles.mark}>
+                <RunStatus status={first.status} iconOnly size={32} />
               </span>
-              {job.needs?.length ? <span className={styles.needs}>needs {job.needs.join(", ")}</span> : null}
+              <strong>{label}</strong>
+              <span className={styles.detail}>{detail}</span>
             </button>
-          ))}
-        </div>
-      ))}
-    </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
-export function RunJobList({ jobs, selected, onSelect, now }: { jobs: Job[]; selected: string | null; onSelect: (id: string) => void; now: number }) {
-  const ordered = stages(jobs).flat();
+export function RunJobList({ jobs, selected, onSelect, now }: JobPickerProps & { jobs: Job[] }) {
+  const [filter, setFilter] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  const query = filter.trim().toLowerCase();
+  const visible = jobs.filter((job) => job.name.toLowerCase().includes(query));
+
+  useEffect(() => {
+    const el = list.current;
+    const active = el?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (el && active && !query) el.scrollTop = active.offsetTop - (el.clientHeight - active.offsetHeight) / 2;
+  }, [selected, query]);
+
   return (
-    <ul className={styles.list} aria-label="Jobs">
-      {ordered.map((job) => (
-        <li key={job.id}>
-          <button
-            type="button"
-            className={styles.listRow}
-            aria-pressed={selected === job.id}
-            data-failed={FAILED.includes(job.status) || undefined}
-            onClick={() => onSelect(job.id)}
-          >
-            <RunStatus status={job.status} label={job.name} />
-            <span className={styles.listMeta}>{job.runner_name || (job.needs?.length ? `needs ${job.needs.join(", ")}` : "")}</span>
-            <span className={styles.duration}>{formatDuration(job.started_at, job.finished_at, now)}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div className={styles.rail}>
+      {jobs.length > 6 ? (
+        <label className={styles.filter}>
+          <Icon name="search" />
+          <input
+            aria-label="Filter jobs"
+            type="search"
+            placeholder="Filter jobs…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </label>
+      ) : null}
+      <ul ref={list} className={styles.list} aria-label="Jobs">
+        {visible.map((job) => (
+          <li key={job.id}>
+            <button
+              type="button"
+              className={styles.listRow}
+              aria-pressed={selected === job.id}
+              title={`${job.name} · ${job.status}${job.runner_name ? " · " + job.runner_name : ""}`}
+              onClick={() => onSelect(job.id)}
+            >
+              <RunStatus status={job.status} iconOnly size={20} />
+              <span className={styles.name}>{job.name}</span>
+              <span className={styles.detail}>{formatDuration(job.started_at, job.finished_at, now) || job.status}</span>
+            </button>
+          </li>
+        ))}
+        {!visible.length ? <li className={styles.empty}>No matching jobs</li> : null}
+      </ul>
+    </div>
   );
 }

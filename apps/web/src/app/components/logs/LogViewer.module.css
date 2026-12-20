@@ -1,9 +1,17 @@
 .viewer {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid var(--sy-color-terminal-border);
-  border-radius: var(--sy-radius-panel);
+  --sy-color-terminal-bg: #181b20;
+  --sy-color-terminal-toolbar: #20242b;
+  --sy-color-terminal-field: #171a1f;
+  --sy-color-terminal-field-border: #454b54;
+  --sy-color-terminal-border: #343941;
+  --sy-color-terminal-text: #e0e4eb;
+  --sy-color-terminal-muted: #bcc3cf;
+  --sy-color-terminal-gutter: #939eaf;
+  flex: 1;
   background: var(--sy-color-terminal-bg);
   overflow: hidden;
 }
@@ -29,6 +37,7 @@
 .viewer[data-full] .viewport {
   flex: 1;
   height: auto;
+  resize: none;
 }
 
 .tool {
@@ -71,7 +80,7 @@
   display: flex;
   align-items: center;
   gap: var(--sy-space-2);
-  flex: 0 1 320px;
+  flex: 0 1 252px;
   min-width: 160px;
   height: var(--sy-control-height-compact);
   padding: 0 var(--sy-space-3);
@@ -81,6 +90,12 @@
   color: var(--sy-color-terminal-muted);
 }
 
+.search input::placeholder {
+  color: var(--sy-color-terminal-gutter);
+}
+
+.tool:focus-visible,
+.number:focus-visible,
 .search:focus-within {
   outline: 2px solid var(--sy-color-focus-ring);
   outline-offset: 1px;
@@ -115,11 +130,16 @@
 
 .viewport {
   position: relative;
+  height: clamp(280px, 48dvh, 720px);
+  resize: vertical;
+  min-height: 200px;
+  overscroll-behavior: contain;
+  color-scheme: dark;
   padding: var(--sy-space-2) 0;
   overflow: auto;
   color: var(--sy-color-terminal-text);
   font-family: var(--sy-font-mono);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 20px;
 }
 
@@ -251,21 +271,31 @@
 .fg96 { color: #7fdde3; }
 .fg97 { color: #f2f2f2; }
 
-@media (max-width: 640px) {
+@container (max-width: 760px) {
   .meta {
     display: none;
   }
 
   .search {
-    flex-basis: 100%;
-  }
-
-  .tool {
-    min-width: 28px;
-    padding: 0 var(--sy-space-1);
+    flex: 1 1 144px;
+    min-width: 120px;
   }
 
   .spacer {
     display: none;
+  }
+
+  .tool {
+    padding-inline: 4px;
+  }
+}
+
+@container (max-width: 480px) {
+  .search {
+    flex-basis: 100%;
+  }
+
+  .tool {
+    min-height: 40px;
   }
 }

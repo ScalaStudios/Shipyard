@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Button, EmptyState, Icon, Panel, RunStatus, Segmented } from "@shipyard/ui";
-import table from "../components/DataTable.module.css";
+import { Button, EmptyState, Icon, RunStatus, Segmented } from "@shipyard/ui";
 import { isErrorLine, LogViewer } from "../components/logs/LogViewer";
-import { RunGraph, RunJobList } from "../components/logs/RunGraph";
+import { isFailure, isLive, primaryJob, RunGraph, RunJobList, stages } from "../components/logs/RunGraph";
 import { stripAnsi } from "../components/logs/ansi";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { PageHeader } from "../components/PageHeader";
@@ -14,13 +13,6 @@ import { usePageTitle } from "../lib/usePageTitle";
 import styles from "./RunDetailPage.module.css";
 
 const ACTIVE_STATUSES = ["pending", "queued", "running"];
-const LIVE_JOB = [...ACTIVE_STATUSES, "leased"];
-const FAILED = ["failed", "error", "timed_out"];
-
-function pickJob(list: Job[]) {
-  return (list.find((j) => FAILED.includes(j.status)) ?? list.find((j) => LIVE_JOB.includes(j.status)) ?? list[0])?.id ?? null;
-}
-
 function readView(): "graph" | "list" {
   let saved: string | null = null;
   try {
@@ -29,7 +21,7 @@ function readView(): "graph" | "list" {
     saved = null;
   }
   if (saved === "graph" || saved === "list") return saved;
-  return window.matchMedia("(max-width: 640px)").matches ? "list" : "graph";
+  return "graph";
 }
 
 export function RunDetailPage() {
@@ -58,17 +50,14 @@ function RunDetail({ runId }: { runId: string }) {
   const [info, setInfo] = useState<OrgRun | null>(null);
   const [missing, setMissing] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [jobID, setJobID] = useState<string | null>(null);
-  const [logs, setLogs] = useState<LogLine[]>([]);
   const [busy, setBusy] = useState(false);
   const [rerunning, setRerunning] = useState(false);
   const [view, setView] = useState<"graph" | "list">(readView);
   const [copied, setCopied] = useState(false);
-  const jobRef = useRef<string | null>(null);
   const inFlight = useRef(false);
-  const lastSeq = useRef(0);
-  const wanted = useRef(params.get("job"));
-  const [focusLine] = useState(() => Number(params.get("line")) || undefined);
+  const selectedName = params.get("job");
+  const lineNumber = Number(params.get("line"));
+  const focusLine = Number.isSafeInteger(lineNumber) && lineNumber > 0 ? lineNumber : undefined;
 
   const runProjectID = info?.project_id ?? "";
   const active = !run || ACTIVE_STATUSES.includes(run.status);
@@ -76,24 +65,9 @@ function RunDetail({ runId }: { runId: string }) {
 
   usePageTitle(run ? `${pipelineLabel} #${run.number}` : "Run");
 
-  async function loadLogs(projectID: string, id: string, cancelled?: () => boolean) {
-    if (!org) return;
-    for (;;) {
-      const res = await api.jobLogs(org.id, projectID, id, lastSeq.current);
-      const lines = res.logs ?? [];
-      if (cancelled?.() || jobRef.current !== id || lines.length === 0) return;
-      lastSeq.current = lines.reduce((max, l) => (typeof l.seq === "number" && l.seq > max ? l.seq : max), lastSeq.current);
-      setLogs((prev) => [...prev, ...lines]);
-      if (!res.has_more) return;
-    }
-  }
-
-  function selectJob(id: string | null) {
-    jobRef.current = id;
-    lastSeq.current = 0;
-    setJobID(id);
-    setLogs([]);
-  }
+  const groups = useMemo(() => stages(jobs), [jobs]);
+  const ordered = useMemo(() => groups.flat(), [groups]);
+  const job = ordered.find((item) => item.name === selectedName) ?? primaryJob(ordered);
 
   async function load(projectID: string, cancelled?: () => boolean) {
     if (!org || !projectID || !runId) return;
@@ -101,14 +75,8 @@ function RunDetail({ runId }: { runId: string }) {
     try {
       const detail = await api.getRun(org.id, projectID, runId);
       if (cancelled?.()) return;
-      const list = detail.jobs ?? [];
       setRun(detail.run);
-      setJobs(list);
-      const byName = wanted.current ? list.find((j) => j.name === wanted.current)?.id : undefined;
-      if (byName) wanted.current = null;
-      const current = byName ?? (list.some((j) => j.id === jobRef.current) ? jobRef.current : pickJob(list));
-      if (current !== jobRef.current) selectJob(current);
-      if (current) await loadLogs(projectID, current, cancelled);
+      setJobs(detail.jobs ?? []);
     } finally {
       inFlight.current = false;
     }
@@ -117,11 +85,6 @@ function RunDetail({ runId }: { runId: string }) {
   useEffect(() => {
     if (!org || !runId) return;
     let cancelled = false;
-    selectJob(null);
-    setRun(null);
-    setInfo(null);
-    setJobs([]);
-    setMissing(false);
     void (async () => {
       let owner: OrgRun | null = null;
       try {
@@ -160,24 +123,18 @@ function RunDetail({ runId }: { runId: string }) {
     };
   }, [org?.id, runProjectID, runId, active]);
 
-  function updateParams(job: string, line?: number) {
+  function jobSearch(name: string, line?: number) {
     const next = new URLSearchParams(params);
-    next.set("job", job);
+    if (org) next.set("org", org.id);
+    next.set("job", name);
     if (line) next.set("line", String(line));
     else next.delete("line");
-    setParams(next, { replace: true });
+    return next;
   }
 
-  async function openJob(id: string) {
-    if (!org || !runProjectID) return;
-    const picked = jobs.find((j) => j.id === id);
-    if (picked) updateParams(picked.name);
-    selectJob(id);
-    try {
-      await loadLogs(runProjectID, id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "failed to load logs");
-    }
+  function openJob(id: string) {
+    const picked = jobs.find((item) => item.id === id);
+    if (picked) setParams(jobSearch(picked.name), { replace: true });
   }
 
   async function cancel() {
@@ -226,13 +183,11 @@ function RunDetail({ runId }: { runId: string }) {
     }
   }
 
-  const job = jobs.find((j) => j.id === jobID) ?? null;
-  const failedJobs = jobs.filter((j) => FAILED.includes(j.status));
-  const firstError = useMemo(() => {
-    const index = logs.findIndex((l) => isErrorLine(stripAnsi(l.line ?? "")));
-    return index < 0 ? null : { line: index + 1, text: stripAnsi(logs[index].line ?? "").trim() };
-  }, [logs]);
-  const [jump, setJump] = useState<{ job: string; line: number } | null>(null);
+  const failedJobs = ordered.filter(isFailure);
+  const finished = jobs.filter((item) => !isLive(item)).length;
+  const group = groups.find((items) => items.includes(job)) ?? [];
+  const rail = view === "list" ? ordered : group;
+  const showRail = rail.length > 1;
   const now = Date.now();
 
   if (!org) {
@@ -240,11 +195,10 @@ function RunDetail({ runId }: { runId: string }) {
   }
 
   const ref = formatRef(run?.git_ref);
-  const showFailure = run && FAILED.includes(run.status);
-  const failedSelected = job && FAILED.includes(job.status);
+  const live = job && isLive(job);
 
   return (
-    <div className={table.stack}>
+    <div className={styles.page}>
       <PageHeader
         title={run ? `${pipelineLabel} #${run.number}` : "Run"}
         status={run ? <RunStatus status={run.status} /> : null}
@@ -288,95 +242,174 @@ function RunDetail({ runId }: { runId: string }) {
         <EmptyState title="Run not found" description="It is not in this organization, or you no longer have access to it." />
       ) : !run ? (
         <TableSkeleton />
-      ) : (
-        <>
-          {showFailure ? (
-            <div className={styles.failure} role="status">
-              <Icon name="danger" size={16} />
-              <div className={styles.failureText}>
-                <strong>
-                  {failedJobs.length
-                    ? `${failedJobs.map((j) => j.name).join(", ")} failed`
-                    : "Run failed"}
-                </strong>
-                {failedSelected && firstError ? (
-                  <span className={styles.mono}>
-                    line {firstError.line}: {firstError.text}
-                  </span>
-                ) : job?.error_message || run.error_message ? (
-                  <span>{job?.error_message || run.error_message}</span>
-                ) : null}
-              </div>
-              {failedSelected && firstError ? (
-                <Button
-                  variant="ghost"
-                  size="compact"
-                  onClick={() => {
-                    setJump({ job: job.id, line: firstError.line });
-                    updateParams(job.name, firstError.line);
-                  }}
-                >
-                  Show line
-                </Button>
-              ) : null}
-            </div>
+      ) : job ? (
+        <div className={styles.workspace}>
+          <div className={styles.summary}>
+            <h2>Jobs</h2>
+            <span>{finished} of {jobs.length} finished</span>
+            {failedJobs.length ? (
+              <button type="button" className={styles.failedCount} onClick={() => openJob(failedJobs[0].id)}>
+                <Icon name="failure" /> {failedJobs.length} failed
+              </button>
+            ) : null}
+            {groups.length > 1 ? (
+              <Segmented
+                label="Job view"
+                value={view}
+                onChange={changeView}
+                options={[
+                  { value: "graph", label: "Graph" },
+                  { value: "list", label: "List" },
+                ]}
+              />
+            ) : null}
+          </div>
+          {view === "graph" && groups.length > 1 ? (
+            <RunGraph groups={groups} selected={job.id} onSelect={openJob} now={now} />
           ) : null}
-          <Panel
-            title="Jobs"
-            count={jobs.length}
-            actions={
-              jobs.length > 1 ? (
-                <Segmented
-                  label="Job view"
-                  value={view}
-                  onChange={changeView}
-                  options={[
-                    { value: "graph", label: "Graph" },
-                    { value: "list", label: "List" },
-                  ]}
-                />
-              ) : null
-            }
-          >
-            {!jobs.length ? (
-              <EmptyState title="No jobs yet" description="Jobs appear once the pipeline is planned." />
-            ) : view === "graph" ? (
-              <RunGraph jobs={jobs} selected={jobID} onSelect={(id) => void openJob(id)} now={now} />
-            ) : (
-              <RunJobList jobs={jobs} selected={jobID} onSelect={(id) => void openJob(id)} now={now} />
-            )}
-          </Panel>
-          {job ? (
+          <div className={styles.inspector} data-rail={showRail || undefined}>
+            {showRail ? (
+              <RunJobList key={view === "list" ? "list" : group[0].id} jobs={rail} selected={job.id} onSelect={openJob} now={now} />
+            ) : null}
             <section className={styles.job} aria-labelledby="job-title">
               <div className={styles.jobHead}>
-                <h2 id="job-title" className={styles.jobTitle}>
-                  {job.name}
-                </h2>
+                <h2 id="job-title">{job.name}</h2>
                 <RunStatus status={job.status} />
-                <span className={styles.jobMeta}>
-                  {job.runner_name ? (
-                    <>
-                      ran on <Link to="/runners">{job.runner_name}</Link>
-                    </>
-                  ) : job.runner_labels?.length ? (
-                    `waiting for ${job.runner_labels.join(", ")}`
-                  ) : null}
-                  {job.started_at ? ` · ${formatDuration(job.started_at, job.finished_at, now)}` : null}
-                </span>
+                {job.started_at ? <span>{formatDuration(job.started_at, job.finished_at, now)}</span> : null}
+                {job.runner_name ? (
+                  <Link to="/runners"><Icon name="runners" />{job.runner_name}</Link>
+                ) : live && job.runner_labels?.length ? (
+                  <span>Waiting for {job.runner_labels.join(", ")}</span>
+                ) : null}
               </div>
-              {job.error_message && !showFailure ? <div className={table.error}>{job.error_message}</div> : null}
-              <LogViewer
-                key={`${job.id}:${jump?.job === job.id ? jump.line : ""}`}
-                lines={logs}
+              {job.needs?.length ? (
+                <details key={job.id} className={styles.needs}>
+                  <summary>Depends on {job.needs.length === 1 ? job.needs[0] : `${job.needs.length} jobs`}</summary>
+                  {ordered.filter((item) => job.needs?.includes(item.name)).map((item) => (
+                    <button type="button" key={item.id} onClick={() => openJob(item.id)}>
+                      <RunStatus status={item.status} label={item.name} />
+                    </button>
+                  ))}
+                </details>
+              ) : null}
+              <JobConsole
+                key={job.id}
+                job={job}
+                orgID={org.id}
+                projectID={runProjectID}
+                runError={failedJobs.length === 0 ? run.error_message : undefined}
                 fileName={`${pipelineLabel}-${run.number}-${job.name}.log`}
-                live={LIVE_JOB.includes(job.status)}
-                focusLine={jump?.job === job.id ? jump.line : wanted.current === null && params.get("job") === job.name ? focusLine : undefined}
-                onLineLink={(line) => updateParams(job.name, line)}
+                focusLine={job.name === selectedName ? focusLine : undefined}
+                lineHref={(line) => `?${jobSearch(job.name, line)}`}
+                onLineLink={(line) => setParams(jobSearch(job.name, line), { replace: true })}
               />
             </section>
-          ) : null}
-        </>
+          </div>
+        </div>
+      ) : (
+        <EmptyState title="No jobs yet" description={run.error_message || "Jobs appear once the pipeline is planned."} />
       )}
     </div>
+  );
+}
+
+function JobConsole({ job, orgID, projectID, runError, fileName, focusLine, lineHref, onLineLink }: {
+  job: Job;
+  orgID: string;
+  projectID: string;
+  runError?: string;
+  fileName: string;
+  focusLine?: number;
+  lineHref: (line: number) => string;
+  onLineLink: (line: number) => void;
+}) {
+  const live = isLive(job);
+  const [logs, setLogs] = useState<LogLine[]>([]);
+  const [logError, setLogError] = useState("");
+  const [logLoading, setLogLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
+  const [jump, setJump] = useState(0);
+  const cursor = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number;
+    async function readLogs() {
+      if (!cursor.current) setLogLoading(true);
+      try {
+        for (;;) {
+          const res = await api.jobLogs(orgID, projectID, job.id, cursor.current);
+          if (cancelled) return;
+          setLogError("");
+          const lines = res.logs ?? [];
+          if (!lines.length) break;
+          const next = lines[lines.length - 1].seq;
+          setLogs((prev) => [...prev, ...lines]);
+          if (!next || next <= cursor.current) break;
+          cursor.current = next;
+          if (!res.has_more) break;
+        }
+      } catch (err) {
+        if (!cancelled) setLogError(err instanceof Error ? err.message : "Could not load the log");
+      } finally {
+        if (!cancelled) {
+          setLogLoading(false);
+          if (live) timer = window.setTimeout(readLogs, 2500);
+        }
+      }
+    }
+    void readLogs();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [orgID, projectID, job.id, live, retry]);
+
+  const firstError = useMemo(() => {
+    const index = logs.findIndex((l) => isErrorLine(stripAnsi(l.line ?? "")));
+    return index < 0 ? null : { line: index + 1, text: stripAnsi(logs[index].line ?? "").trim() };
+  }, [logs]);
+  const failed = isFailure(job);
+  const problem = job.error_message || (failed ? firstError?.text : "") || runError;
+
+  return (
+    <>
+      {problem ? (
+        <div className={styles.failure} data-failed={failed || undefined}>
+          <Icon name={failed ? "danger" : "info"} />
+          <span>{problem}</span>
+          {firstError ? (
+            <Button
+              variant="ghost"
+              size="compact"
+              onClick={() => {
+                setJump((value) => value + 1);
+                onLineLink(firstError.line);
+              }}
+            >
+              Line {firstError.line}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {logError ? (
+        <div className={styles.failure} data-failed role="alert">
+          <span>{logError}</span>
+          <Button variant="secondary" size="compact" onClick={() => setRetry((count) => count + 1)}>Retry</Button>
+        </div>
+      ) : null}
+      {(!logError || logs.length > 0) && (
+        <LogViewer
+          lines={logs}
+          loading={logLoading}
+          fileName={fileName}
+          live={live}
+          focusLine={focusLine ?? (failed ? firstError?.line : undefined)}
+          jump={jump}
+          lineHref={lineHref}
+          onLineLink={onLineLink}
+        />
+      )}
+    </>
   );
 }

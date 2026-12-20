@@ -8,6 +8,7 @@ function markStatus(status: string): StatusMarkStatus {
       return "done";
     case "failed":
     case "error":
+    case "timed_out":
       return "failed";
     case "running":
     case "leased":
@@ -23,15 +24,21 @@ function markStatus(status: string): StatusMarkStatus {
   }
 }
 
-export function RunStatus({ status, label }: { status: string; label?: string }) {
+export function RunStatus({ status, label, iconOnly = false, size = 16 }: {
+  status: string;
+  label?: string;
+  iconOnly?: boolean;
+  size?: number;
+}) {
+  const mark = markStatus(status);
   return (
     <StatusMark
-      status={markStatus(status)}
-      label={label ?? status}
-      size={16}
+      status={mark}
+      label={iconOnly ? undefined : label ?? status}
+      size={size}
       fontSize={13}
       strike={false}
-      color="var(--sy-color-status-info)"
+      color={mark === "cancelled" || mark === "pending" ? "var(--sy-color-text-muted)" : "var(--sy-color-status-info)"}
       doneColor="var(--sy-color-status-success)"
       errorColor="var(--sy-color-status-danger)"
     />
