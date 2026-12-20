@@ -873,6 +873,7 @@ export type WebhookDelivery = {
 };
 
 export type AppNotification = {
+  organization_id?: string;
   id: string;
   kind: string;
   title: string;

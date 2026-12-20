@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Icon, StatusIcon } from "@shipyard/ui";
 import { api, AppNotification } from "../api";
 import { notificationStatus } from "../lib/format";
+import { notificationHref } from "../lib/notificationHref";
 import styles from "./NotificationBell.module.css";
 
 export function NotificationBell() {
@@ -79,7 +80,7 @@ export function NotificationBell() {
               {items.map((n) => (
                 <li key={n.id}>
                   <Link
-                    to={n.href || "/inbox"}
+                    to={notificationHref(n)}
                     className={styles.item}
                     onClick={() => {
                       void api

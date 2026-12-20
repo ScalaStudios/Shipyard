@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -56,13 +57,15 @@ export function WorkspaceProvider({ user, children }: { user: User; children: Re
     setOrgs(res.organizations ?? []);
   }, []);
 
+  const projectRequest = useRef(0);
   const refreshProjects = useCallback(async () => {
+    const request = ++projectRequest.current;
     if (!org) {
       setProjects([]);
       return;
     }
     const res = await api.listProjects(org.id);
-    setProjects(res.projects ?? []);
+    if (request === projectRequest.current) setProjects(res.projects ?? []);
   }, [org]);
 
   useEffect(() => {
@@ -96,6 +99,8 @@ export function WorkspaceProvider({ user, children }: { user: User; children: Re
   }, [project]);
 
   const setOrgID = useCallback((id: string) => {
+    projectRequest.current++;
+    setProjects([]);
     setOrgIDState(id);
     setProjectIDState("");
     localStorage.setItem(ORG_KEY, id);

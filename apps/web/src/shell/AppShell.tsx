@@ -84,9 +84,15 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
     { id: "logout", label: "Sign out", icon: <Icon name="logout" />, onSelect: onLogout },
   ];
 
+  function changeOrganization(id: string) {
+    if (org?.id === id) return;
+    if (location.pathname.startsWith("/pipelines/runs/")) navigate("/pipelines");
+    setOrgID(id);
+  }
+
   const orgItems: MenuItem[] = [
     { type: "label", id: "orgs", label: "Organizations" },
-    ...orgs.map((o) => ({ id: o.id, label: o.name, checked: o.id === org?.id, onSelect: () => setOrgID(o.id) })),
+    ...orgs.map((o) => ({ id: o.id, label: o.name, checked: o.id === org?.id, onSelect: () => changeOrganization(o.id) })),
     { type: "separator", id: "s" },
     { id: "new", label: "New organization", icon: <Icon name="add" />, onSelect: () => navigate("/projects?new=org") },
   ];

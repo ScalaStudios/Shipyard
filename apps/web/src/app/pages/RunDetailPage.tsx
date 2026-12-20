@@ -34,6 +34,23 @@ function readView(): "graph" | "list" {
 
 export function RunDetailPage() {
   const { runId = "" } = useParams();
+  const [params] = useSearchParams();
+  const target = params.get("org");
+  const { org, orgs, loading, setOrgID } = useWorkspace();
+  const switching = target && target !== org?.id;
+  const available = orgs.some((item) => item.id === target);
+
+  useEffect(() => {
+    if (target && switching && available) setOrgID(target);
+  }, [target, switching, available, setOrgID]);
+
+  if (loading || (switching && available)) return <TableSkeleton />;
+  if (switching) return <EmptyState title="Organization unavailable" />;
+  if (!org) return <EmptyState title="Select an organization" />;
+  return <RunDetail key={`${org.id}:${runId}`} runId={runId} />;
+}
+
+function RunDetail({ runId }: { runId: string }) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { org, setProjectID, setError } = useWorkspace();
