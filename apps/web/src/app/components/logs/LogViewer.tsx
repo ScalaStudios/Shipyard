@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Icon } from "@shipyard/ui";
+import { Icon } from "@shipyard/ui";
 import type { LogLine } from "../../api";
 import { parseAnsi, stripAnsi } from "./ansi";
 import styles from "./LogViewer.module.css";
@@ -41,14 +41,23 @@ export function LogViewer({
   fileName,
   live,
   focusLine,
+  loading,
+  jump,
+  lineHref,
   onLineLink,
+  onRefresh,
 }: {
   lines: LogLine[];
   fileName: string;
   live: boolean;
   focusLine?: number;
-  onLineLink?: (line: number) => void;
+  loading: boolean;
+  jump: number;
+  lineHref: (line: number) => string;
+  onLineLink: (line: number) => void;
+  onRefresh?: () => void;
 }) {
+  const viewer = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(480);
@@ -81,7 +90,7 @@ export function LogViewer({
   useEffect(() => {
     const el = viewport.current;
     if (el && follow) el.scrollTop = el.scrollHeight;
-  }, [lines.length, follow, wrapped]);
+  }, [lines.length, follow, wrapped, height]);
 
   useEffect(() => setCursor(0), [needle]);
 
@@ -91,11 +100,32 @@ export function LogViewer({
 
   useEffect(() => {
     if (!full) return;
+    const trigger = document.activeElement;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    viewport.current?.focus();
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setFull(false);
+      if (e.key !== "Tab") return;
+      const controls = viewer.current?.querySelectorAll<HTMLElement>("input, button:enabled, a[href], [tabindex='0']");
+      if (!controls?.length) return;
+      const start = controls[0];
+      const end = controls[controls.length - 1];
+      if (e.shiftKey && document.activeElement === start) {
+        e.preventDefault();
+        end.focus();
+      } else if (!e.shiftKey && document.activeElement === end) {
+        e.preventDefault();
+        start.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    };
   }, [full]);
 
   function reveal(index: number) {
@@ -112,8 +142,12 @@ export function LogViewer({
   useEffect(() => reveal(current), [current]);
 
   useEffect(() => {
+    if (focusLine) setTarget(focusLine - 1);
+  }, [focusLine, jump]);
+
+  useEffect(() => {
     if (target >= 0 && target < lines.length) reveal(target);
-  }, [target, lines.length >= target + 1, wrapped]);
+  }, [target, lines.length >= target + 1, wrapped, jump]);
 
   function onScroll() {
     const el = viewport.current;
@@ -137,8 +171,9 @@ export function LogViewer({
   }
 
   function linkLine(index: number) {
+    setFollow(false);
     setTarget(index);
-    onLineLink?.(index + 1);
+    onLineLink(index + 1);
   }
 
   function download() {
@@ -177,13 +212,21 @@ export function LogViewer({
   const errorSet = useMemo(() => new Set(errors), [errors]);
 
   return (
-    <div className={styles.viewer} data-full={full || undefined} role={full ? "dialog" : undefined} aria-label={full ? "Job log, full screen" : undefined}>
+    <div
+      ref={viewer}
+      className={styles.viewer}
+      data-full={full || undefined}
+      role={full ? "dialog" : undefined}
+      aria-modal={full || undefined}
+      aria-label={full ? "Job log, full screen" : undefined}
+    >
       <div className={styles.toolbar}>
         <label className={styles.search}>
           <Icon name="search" size={14} />
           <input
             type="search"
-            placeholder="Search log"
+            placeholder="Search log…"
+            spellCheck={false}
             aria-label="Search log"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -200,12 +243,16 @@ export function LogViewer({
             </span>
           ) : null}
         </label>
-        <button type="button" className={styles.tool} aria-label="Previous match" disabled={!matches.length} onClick={() => step(-1)}>
-          <Icon name="chevronUp" size={16} />
-        </button>
-        <button type="button" className={styles.tool} aria-label="Next match" disabled={!matches.length} onClick={() => step(1)}>
-          <Icon name="chevronDown" size={16} />
-        </button>
+        {needle ? (
+          <>
+            <button type="button" className={styles.tool} aria-label="Previous match" disabled={!matches.length} onClick={() => step(-1)}>
+              <Icon name="chevronUp" size={16} />
+            </button>
+            <button type="button" className={styles.tool} aria-label="Next match" disabled={!matches.length} onClick={() => step(1)}>
+              <Icon name="chevronDown" size={16} />
+            </button>
+          </>
+        ) : null}
         {errors.length ? (
           <button type="button" className={`${styles.tool} ${styles.errorTool}`} onClick={nextError} title="Jump to the next error line">
             <Icon name="danger" size={14} />
@@ -215,10 +262,16 @@ export function LogViewer({
           </button>
         ) : null}
         <span className={styles.spacer} />
-        <span className={styles.meta}>{lines.length.toLocaleString()} lines</span>
+        <span className={styles.meta}>{lines.length.toLocaleString()} {lines.length === 1 ? "line" : "lines"}</span>
         {live ? (
           <button type="button" className={styles.tool} aria-pressed={follow} onClick={() => setFollow(!follow)}>
+            <Icon name={follow ? "pause" : "play"} size={14} />
             {follow ? "Following" : "Follow"}
+          </button>
+        ) : null}
+        {onRefresh ? (
+          <button type="button" className={styles.tool} aria-label="Refresh log" title="Refresh log" disabled={loading} onClick={onRefresh}>
+            <Icon name="refresh" size={16} />
           </button>
         ) : null}
         {hasTimes ? (
@@ -250,14 +303,13 @@ export function LogViewer({
       <div
         ref={viewport}
         className={styles.viewport}
-        style={full ? undefined : { height: `min(640px, 70vh, ${Math.max(lines.length, 4) * ROW + 16}px)` }}
         role="log"
         aria-label="Job log"
         tabIndex={0}
         onScroll={onScroll}
       >
         {lines.length === 0 ? (
-          <div className={styles.empty}>{live ? "Waiting for output…" : "This job produced no output."}</div>
+          <div className={styles.empty}>{loading ? "Loading log…" : live ? "Waiting for output…" : "This job produced no output."}</div>
         ) : (
           <div className={styles.canvas} data-wrap={wrapped || undefined} style={wrapped ? undefined : { height: lines.length * ROW }}>
             {lines.slice(first, last).map((line, offset) => {
@@ -275,9 +327,10 @@ export function LogViewer({
                 >
                   <a
                     className={styles.number}
-                    href={`#L${index + 1}`}
+                    href={lineHref(index + 1)}
                     aria-label={`Line ${index + 1}`}
                     onClick={(e) => {
+                      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                       e.preventDefault();
                       linkLine(index);
                     }}

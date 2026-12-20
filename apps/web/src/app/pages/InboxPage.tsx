@@ -7,6 +7,7 @@ import { TableSkeleton } from "../components/TableSkeleton";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { api, AppNotification } from "../api";
 import { formatTime, notificationStatus, timeAgo } from "../lib/format";
+import { notificationHref } from "../lib/notificationHref";
 import { usePageTitle } from "../lib/usePageTitle";
 import styles from "./InboxPage.module.css";
 
@@ -92,7 +93,7 @@ export function InboxPage() {
           <ul className={styles.list}>
             {shown.map((n) => (
               <li key={n.id}>
-                <Link to={n.href || "/inbox"} className={styles.row} data-unread={!n.read_at || undefined} onClick={() => open(n)}>
+                <Link to={notificationHref(n)} className={styles.row} data-unread={!n.read_at || undefined} onClick={() => open(n)}>
                   <StatusIcon status={notificationStatus(n.kind)} />
                   <span className={styles.copy}>
                     <span className={styles.title}>{n.title}</span>
