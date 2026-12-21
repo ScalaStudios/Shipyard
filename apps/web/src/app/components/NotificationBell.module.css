@@ -9,7 +9,7 @@
   justify-content: center;
   width: var(--sy-control-height-compact);
   height: var(--sy-control-height-compact);
-  border: 1px solid var(--sy-color-border-strong);
+  border: 0;
   border-radius: var(--sy-radius-control);
   background: transparent;
   color: var(--sy-color-text-muted);

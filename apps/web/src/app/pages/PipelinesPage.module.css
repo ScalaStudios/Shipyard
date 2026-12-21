@@ -1,10 +1,52 @@
 .editor {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   border-bottom: 0;
 }
 
-.editor > :first-child {
-  max-width: 320px;
+.editor > :has(textarea),
+.editor > .actions {
+  grid-column: 1 / -1;
+}
+
+.conflict {
+  color: var(--sy-color-status-danger);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.filters > * {
+  flex: 1 1 132px;
+  min-width: 0;
+  width: 184px;
+}
+
+.ref {
+  overflow-wrap: anywhere;
+}
+
+.mobileRef {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mobileRef {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    margin-top: 4px;
+    color: var(--sy-color-text-muted);
+    overflow-wrap: anywhere;
+  }
 }
 
 .last {

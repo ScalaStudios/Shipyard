@@ -1,219 +1,155 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Button, EmptyState, Panel, RunStatus, StatusBadge } from "@shipyard/ui";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router-dom";
+import { Button, EmptyState, Icon, Panel, RunStatus, Segmented } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
+import { Harbor } from "../components/Harbor";
 import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { useWorkspace } from "../context/WorkspaceContext";
-import { api, OnboardingStatus, OrgRun, Runner } from "../api";
-import { formatRef, isRunnerAlive, runStatus, timeAgo } from "../lib/format";
+import { api } from "../api";
+import { formatDuration, formatRef, formatTime, isRunnerAlive, timeAgo } from "../lib/format";
 import { usePageTitle } from "../lib/usePageTitle";
-import onboarding from "./OnboardingPage.module.css";
 import styles from "./OverviewPage.module.css";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function isFailure(status: string) {
-  return status === "failed" || status === "error";
-}
-
-function ageMs(value: string, now: number) {
-  const t = new Date(value).getTime();
-  return Number.isNaN(t) ? Number.POSITIVE_INFINITY : now - t;
-}
-
 export function OverviewPage() {
-  const navigate = useNavigate();
   usePageTitle("Overview");
-  const { org, user, setError } = useWorkspace();
-  const [runners, setRunners] = useState<Runner[]>([]);
-  const [runs, setRuns] = useState<OrgRun[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [setup, setSetup] = useState<OnboardingStatus | null>(null);
+  const { org, user, projects, loading } = useWorkspace();
+  const [params, setParams] = useSearchParams();
+  const filter = params.get("runs");
+  const setup = useQuery({ queryKey: ["onboarding", user.id], queryFn: () => api.onboarding(), enabled: user.is_admin });
+  const fleet = useQuery({
+    queryKey: ["runners", user.id],
+    queryFn: () => api.listRunners(),
+    enabled: Boolean(org),
+    refetchInterval: 10_000,
+  });
+  const recent = useQuery({
+    queryKey: ["recentRuns", user.id, org?.id],
+    queryFn: () => api.listOrgRuns(org!.id),
+    enabled: Boolean(org),
+    refetchInterval: 10_000,
+  });
 
-  useEffect(() => {
-    void api
-      .onboarding()
-      .then(setSetup)
-      .catch(() => setSetup(null));
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    void (async () => {
-      const [runnerRes, runRes] = await Promise.allSettled([
-        api.listRunners(),
-        org ? api.listOrgRuns(org.id) : Promise.resolve({ runs: [] as OrgRun[] }),
-      ]);
-      if (cancelled) return;
-      setRunners(runnerRes.status === "fulfilled" ? (runnerRes.value.runners ?? []) : []);
-      setRuns(runRes.status === "fulfilled" ? (runRes.value.runs ?? []) : []);
-      const failed = [runnerRes.status === "rejected" ? "runners" : "", runRes.status === "rejected" ? "recent runs" : ""].filter(Boolean);
-      if (failed.length > 0) setError(`failed to load ${failed.join(", ")}`);
-      setLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [org?.id]);
-
-  const now = Date.now();
+  const runners = fleet.data?.runners ?? [];
+  const runs = recent.data?.runs ?? [];
+  const now = Math.max(recent.dataUpdatedAt, fleet.dataUpdatedAt);
   const online = runners.filter((r) => isRunnerAlive(r, now)).length;
-  const active = runs.filter((r) => r.status === "running" || r.status === "queued" || r.status === "pending").length;
-  const failedDay = runs.filter((r) => ageMs(r.created_at, now) <= DAY_MS && isFailure(r.status));
-  const attention = failedDay.slice(0, 6);
+  let runnerSummary = "No runners";
+  if (fleet.isError) runnerSummary = "Runners unavailable";
+  else if (fleet.isPending) runnerSummary = "Checking runners…";
+  else if (runners.length) runnerSummary = `${online}/${runners.length} ${runners.length === 1 ? "runner" : "runners"} online`;
+
+  const active = runs.filter((r) => ["running", "queued", "pending"].includes(r.status));
+  const failed = runs.filter((r) => ["failed", "error", "timed_out"].includes(r.status) && now - Date.parse(r.created_at) <= DAY_MS);
+  const view = filter === "active" || filter === "failed" ? filter : "all";
+  const visible = view === "active" ? active : view === "failed" ? failed : runs;
 
   return (
     <div className={table.stack}>
-      {user.is_admin && setup && !setup.complete ? (
-        <div className={onboarding.banner}>
-          <span className={onboarding.bannerCopy}>
-            {setup.remaining} setup {setup.remaining === 1 ? "step" : "steps"} left before this instance can ship anything.
-          </span>
-          <Link to="/get-started">
-            <Button type="button" variant="primary">
-              Finish setup
-            </Button>
-          </Link>
+      <div className={styles.heading}>
+        <div className={styles.art}>
+          <Harbor />
         </div>
-      ) : null}
+        <PageHeader
+          title="Overview"
+          description={org && (
+            <span className={styles.summary}>
+              <Link to="/projects">
+                <Icon name="projects" />
+                {projects.length} {projects.length === 1 ? "project" : "projects"}
+              </Link>
+              <Link to="/runners" data-offline={(runners.length > 0 && !online) || undefined}>
+                <Icon name="runners" />
+                {runnerSummary}
+              </Link>
+              {user.is_admin && setup.data && !setup.data.complete ? (
+                <Link to="/get-started" className={styles.setup}>
+                  Finish setup ({setup.data.remaining} left)
+                  <Icon name="chevronRight" size={12} />
+                </Link>
+              ) : null}
+            </span>
+          )}
+        />
+      </div>
 
-      <PageHeader
-        title="Overview"
-        description={
-          org ? (
-            <>
-              What needs attention in <strong>{org.name}</strong> right now.
-            </>
-          ) : (
-            "Delivery activity and platform health across your organizations."
-          )
-        }
-      />
-
-      {org ? (
-        <p className={styles.summary} aria-live="polite">
-          <span>
-            <strong>{loading ? "…" : active}</strong> running or queued
-          </span>
-          <span data-tone={failedDay.length ? "danger" : undefined}>
-            <strong>{loading ? "…" : failedDay.length}</strong> failed in the last 24 hours
-          </span>
-          <span data-tone={runners.length && online === 0 ? "danger" : undefined}>
-            <strong>{loading ? "…" : `${online}/${runners.length}`}</strong> runners online
-          </span>
-        </p>
-      ) : null}
-
-      <div className={styles.layout}>
+      {loading ? <TableSkeleton /> : !org ? (
+        <EmptyState
+          title="Create an organization"
+          description="Group your projects, runners and registries in one workspace."
+          action={<Link to="/projects?new=org">New organization</Link>}
+        />
+      ) : (
         <Panel
           title="Recent runs"
-          actions={
-            <Link className={styles.textLink} to="/pipelines">
-              All runs
+          meta={
+            <Link className={styles.pipelines} to="/pipelines" aria-label="Open pipelines" title="Open pipelines">
+              <Icon name="chevronRight" />
             </Link>
           }
+          actions={runs.length ? (
+            <Segmented
+              label="Filter recent runs"
+              value={view}
+              onChange={(value) => setParams(value === "all" ? {} : { runs: value })}
+              options={[
+                { value: "all", label: "All" },
+                { value: "active", label: <>Active <span className={styles.active}>{active.length}</span></> },
+                { value: "failed", label: <>Failed · 24h <span className={styles.failed} data-alert={failed.length > 0 || undefined}>{failed.length}</span></> },
+              ]}
+            />
+          ) : null}
         >
-          {loading ? (
+          {recent.isPending ? (
             <TableSkeleton />
-          ) : runs.length === 0 ? (
-            <EmptyState title="No runs yet" description="Connect a repository or start a run from Pipelines." />
+          ) : recent.isError ? (
+            <EmptyState
+              title="Couldn't load recent runs"
+              action={<Button loading={recent.isFetching} onClick={() => void recent.refetch()}>Retry</Button>}
+            />
+          ) : !runs.length ? (
+            <EmptyState
+              title="No runs yet"
+              action={projects.length ? <Link to="/pipelines">Open pipelines</Link> : <Link to="/projects/import">Import repositories</Link>}
+            />
+          ) : !visible.length ? (
+            <EmptyState title={view === "failed" ? "No failures in the last 24 hours" : "No runs in progress"} />
           ) : (
-            <DataTable>
+            <DataTable key={view} pageSize={7}>
               <thead>
                 <tr>
                   <th>Project</th>
-                  <th className={table.wide}>Pipeline</th>
-                  <th>Run</th>
                   <th>Status</th>
-                  <th className={table.wide}>Ref</th>
-                  <th>When</th>
+                  <th className={table.wide}>Branch or tag</th>
+                  <th className={table.wide}>Duration</th>
+                  <th>Created</th>
                 </tr>
               </thead>
               <tbody>
-                {runs.slice(0, 15).map((run) => (
-                  <tr key={run.id} className={table.clickRow} onClick={() => navigate(`/pipelines/runs/${run.id}`)}>
-                    <td>{run.project_name}</td>
-                    <td className={`mono ${table.wide}`}>{run.pipeline_slug || "—"}</td>
-                    <td className="mono">
-                      <Link to={`/pipelines/runs/${run.id}`}>#{run.number}</Link>
-                    </td>
+                {visible.map((run) => (
+                  <tr key={run.id} className={`${table.clickRow} ${styles.run}`}>
                     <td>
-                      <RunStatus status={run.status} />
+                      <Link to={`/pipelines/runs/${run.id}`}>{run.project_name}</Link>
+                      <span className={styles.pipeline}>{run.pipeline_slug} #{run.number}</span>
                     </td>
+                    <td><RunStatus status={run.status} /></td>
                     <td className={`mono ${table.wide}`}>{formatRef(run.git_ref) || "—"}</td>
-                    <td className={`${table.muted} ${table.nowrap}`}>{timeAgo(run.created_at, now)}</td>
+                    <td className={`${table.muted} ${table.wide} ${table.nowrap}`}>
+                      {formatDuration(run.started_at, run.finished_at, now) || "—"}
+                    </td>
+                    <td className={table.muted}>
+                      <time dateTime={run.created_at} title={formatTime(run.created_at)}>{timeAgo(run.created_at, now)}</time>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </DataTable>
           )}
         </Panel>
-        <div className={styles.aside}>
-          <Panel
-            title="Needs attention"
-          >
-            {!org ? (
-              <EmptyState
-                title="Create an organization"
-                description="Create one under Projects, or import an existing forge organization."
-                action={
-                  <Link to="/projects">
-                    <Button type="button" variant="primary">
-                      Get started
-                    </Button>
-                  </Link>
-                }
-              />
-            ) : attention.length === 0 ? (
-              <EmptyState title="Nothing needs attention" description="No runs failed in the last 24 hours." />
-            ) : (
-              <ul className={styles.list}>
-                {attention.map((run) => (
-                  <li key={run.id} className={styles.row}>
-                    <Link className={styles.rowLink} to={`/pipelines/runs/${run.id}`}>
-                      <RunStatus status={run.status} label={`${run.project_name} #${run.number}`} />
-                    </Link>
-                    <span className={styles.rowMeta}>
-                      {run.pipeline_slug || "pipeline"} · {timeAgo(run.created_at, now)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Panel>
-
-          <Panel
-            title="Runner fleet"
-            actions={
-              <Link className={styles.textLink} to="/runners">
-                Manage
-              </Link>
-            }
-          >
-            {runners.length === 0 ? (
-              <EmptyState title="No runners registered" description="Generate an install command under Runners." />
-            ) : (
-              <ul className={styles.list}>
-                {runners.slice(0, 6).map((runner) => {
-                  const alive = isRunnerAlive(runner, now);
-                  return (
-                    <li key={runner.id} className={styles.row}>
-                      <Link className={`${styles.rowTitle} ${styles.rowLink}`} to="/runners">
-                        {runner.name}
-                      </Link>
-                      <span className={`${styles.rowMeta} mono`}>{(runner.labels ?? []).join(", ") || "no labels"}</span>
-                      <StatusBadge status={runStatus(alive ? runner.status : "offline")}>{alive ? runner.status : "offline"}</StatusBadge>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Panel>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

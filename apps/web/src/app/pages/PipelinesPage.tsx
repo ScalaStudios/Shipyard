@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Button, EmptyState, Icon, Panel, RunStatus } from "@shipyard/ui";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Button, EmptyState, Icon, Panel, RunStatus, Select } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { FormField, formStyles as form } from "../components/FormField";
@@ -8,54 +9,49 @@ import { ProjectChooser } from "../components/ProjectChooser";
 import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
 import { useWorkspace } from "../context/WorkspaceContext";
-import { api, Pipeline, PipelineRun } from "../api";
+import { api, Pipeline } from "../api";
 import { defaultPipelineYAML, formatDuration, formatRef, formatTime, timeAgo } from "../lib/format";
 import { usePageTitle } from "../lib/usePageTitle";
 import styles from "./PipelinesPage.module.css";
 
-type Editing = { existing: boolean; slug: string; yaml: string };
+type Editing = { existing: boolean; slug: string; source: string; drafts: Record<string, string> };
 
 export function PipelinesPage() {
   usePageTitle("Pipelines");
   const navigate = useNavigate();
-  const { org, project, setError } = useWorkspace();
-  const [pipelines, setPipelines] = useState<Pipeline[]>([]);
-  const [runs, setRuns] = useState<PipelineRun[]>([]);
+  const [params, setParams] = useSearchParams();
+  const query = params.get("q") ?? "";
+  const ref = params.get("ref") ?? "";
+  const { org, project, user, setError } = useWorkspace();
+  const { data, isPending: loading, error, refetch } = useQuery({
+    queryKey: ["pipelines", user.id, org?.id, project?.id],
+    queryFn: () => Promise.all([api.listPipelines(org!.id, project!.id), api.listRuns(org!.id, project!.id)]),
+    enabled: !!org && !!project,
+  });
+  const pipelines = data?.[0].pipelines ?? [];
+  const runs = data?.[1].runs ?? [];
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState("");
-  const [loading, setLoading] = useState(true);
 
-  async function refresh() {
-    if (!org || !project) {
-      setPipelines([]);
-      setRuns([]);
-      setLoading(false);
-      return;
-    }
-    try {
-      const [p, r] = await Promise.all([api.listPipelines(org.id, project.id), api.listRuns(org.id, project.id)]);
-      setPipelines(p.pipelines ?? []);
-      setRuns(r.runs ?? []);
-    } finally {
-      setLoading(false);
-    }
-  }
+  useEffect(() => setEditing(null), [org?.id, project?.id]);
 
-  useEffect(() => {
-    setLoading(true);
-    setEditing(null);
-    void refresh().catch((err) => setError(err instanceof Error ? err.message : "failed to load pipelines"));
-  }, [org?.id, project?.id]);
+  const sources = [
+    { value: "starter", label: "Hello world", yaml: defaultPipelineYAML },
+    { value: "blank", label: "Blank YAML", yaml: "" },
+    ...pipelines.map((p) => ({ value: p.id, label: `Copy ${p.slug}`, yaml: p.yaml_source })),
+  ];
+  const yaml = editing ? editing.drafts[editing.source] ?? sources.find((s) => s.value === editing.source)?.yaml ?? "" : "";
+  const duplicate = !!editing && !editing.existing && pipelines.some((p) => p.slug === editing.slug);
 
   async function savePipeline(event: FormEvent) {
     event.preventDefault();
-    if (!org || !project || !editing) return;
+    if (!org || !project || !editing || duplicate) return;
     setBusy(true);
     try {
-      await api.upsertPipeline(org.id, project.id, { slug: editing.slug, yaml: editing.yaml });
+      await api.upsertPipeline(org.id, project.id, { slug: editing.slug, yaml });
       setEditing(null);
-      await refresh();
+      await refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to save pipeline");
     } finally {
@@ -77,15 +73,34 @@ export function PipelinesPage() {
 
   const slugByID = Object.fromEntries(pipelines.map((p) => [p.id, p.slug]));
   const lastRun = (id: string) => runs.find((r) => r.pipeline_id === id);
+  const refs = [...new Set(runs.map((r) => r.git_ref).filter((r): r is string => !!r))].sort();
+  const search = query.trim().toLowerCase();
+  const visible = runs.filter((run) => {
+    if (ref && run.git_ref !== ref) return false;
+    return !search || [slugByID[run.pipeline_id], `#${run.number}`, run.status, formatRef(run.git_ref), run.git_sha]
+      .join(" ").toLowerCase().includes(search);
+  });
+
+  function filterRuns(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
 
   return (
     <div className={table.stack}>
       <PageHeader
         title="Pipelines"
-        description="Run a pipeline, then open the run to follow its jobs and logs."
         actions={
           project && !editing ? (
-            <Button type="button" variant="primary" icon={<Icon name="add" />} onClick={() => setEditing({ existing: false, slug: "", yaml: defaultPipelineYAML })}>
+            <Button
+              type="button"
+              variant="primary"
+              icon={<Icon name="add" />}
+              disabled={loading || !!error || busy}
+              onClick={() => setEditing({ existing: false, slug: "", source: "starter", drafts: {} })}
+            >
               New pipeline
             </Button>
           ) : null
@@ -94,54 +109,78 @@ export function PipelinesPage() {
 
       {!org || !project ? (
         <ProjectChooser purpose="Pipelines" />
+      ) : error && !editing ? (
+        <EmptyState
+          title="Could not load pipelines"
+          description={error.message}
+          action={<Button onClick={() => void refetch()}>Retry</Button>}
+        />
+      ) : editing ? (
+        <Panel
+          title={editing.existing ? `Edit ${editing.slug}` : "New pipeline"}
+          description={editing.existing ? "Saving replaces the definition. Runs already started keep the jobs and steps they started with." : undefined}
+        >
+          <form className={`${form.row} ${styles.editor}`} onSubmit={savePipeline}>
+            <FormField
+              label="Name"
+              htmlFor="pipeline-name"
+              hint={duplicate ? (
+                <span className={styles.conflict} id="pipeline-conflict" role="alert">That name is already in use.</span>
+              ) : editing.existing ? undefined : "Lowercase letters, numbers and dashes."}
+            >
+              <input
+                id="pipeline-name"
+                className={`${table.input} mono`}
+                value={editing.slug}
+                onChange={(e) => setEditing({ ...editing, slug: e.target.value })}
+                readOnly={editing.existing}
+                autoFocus={!editing.existing}
+                aria-invalid={duplicate || undefined}
+                aria-describedby={duplicate ? "pipeline-conflict" : undefined}
+                required
+                pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?"
+              />
+            </FormField>
+            {!editing.existing ? (
+              <FormField label="Start from" htmlFor="pipeline-source">
+                <Select
+                  id="pipeline-source"
+                  label="Start from"
+                  options={sources}
+                  value={editing.source}
+                  onChange={(source) => setEditing({ ...editing, source })}
+                />
+              </FormField>
+            ) : null}
+            <FormField label="Pipeline YAML" htmlFor="pipeline-yaml">
+              <textarea
+                id="pipeline-yaml"
+                className={table.textarea}
+                value={yaml}
+                onChange={(e) => setEditing({ ...editing, drafts: { ...editing.drafts, [editing.source]: e.target.value } })}
+                rows={16}
+                spellCheck={false}
+              />
+            </FormField>
+            <div className={styles.actions}>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditing(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={busy} disabled={!editing.slug.trim() || !yaml.trim() || duplicate}>
+                {editing.existing ? "Save changes" : "Create pipeline"}
+              </Button>
+            </div>
+          </form>
+        </Panel>
       ) : (
         <>
-          {editing ? (
-            <Panel
-              title={editing.existing ? `Edit ${editing.slug}` : "New pipeline"}
-              description={editing.existing ? "Saving replaces the definition. Runs already started keep the jobs and steps they started with." : undefined}
-            >
-              <form className={`${form.row} ${styles.editor}`} onSubmit={savePipeline}>
-                <FormField label="Name" htmlFor="pipeline-name" hint={editing.existing ? undefined : "Lowercase letters, numbers and dashes."}>
-                  <input
-                    id="pipeline-name"
-                    className={`${table.input} mono`}
-                    value={editing.slug}
-                    onChange={(e) => setEditing({ ...editing, slug: e.target.value })}
-                    readOnly={editing.existing}
-                    required
-                    pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?"
-                  />
-                </FormField>
-                <FormField label="Pipeline YAML" htmlFor="pipeline-yaml">
-                  <textarea
-                    id="pipeline-yaml"
-                    className={table.textarea}
-                    value={editing.yaml}
-                    onChange={(e) => setEditing({ ...editing, yaml: e.target.value })}
-                    rows={16}
-                    spellCheck={false}
-                  />
-                </FormField>
-                <div className={styles.actions}>
-                  <Button type="button" variant="ghost" onClick={() => setEditing(null)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" variant="primary" loading={busy} disabled={!editing.slug.trim() || !editing.yaml.trim()}>
-                    {editing.existing ? "Save changes" : "Create pipeline"}
-                  </Button>
-                </div>
-              </form>
-            </Panel>
-          ) : null}
-
           <Panel title="Definitions" count={pipelines.length}>
             {loading ? (
               <TableSkeleton />
             ) : pipelines.length === 0 ? (
               <EmptyState title="No pipelines yet" description="Create one from YAML. Webhooks from connected repositories start it too." />
             ) : (
-              <DataTable>
+              <DataTable pageSize={4} stacked>
                 <thead>
                   <tr>
                     <th>Pipeline</th>
@@ -156,7 +195,7 @@ export function PipelinesPage() {
                       <tr key={p.id}>
                         <td>
                           <span className="mono">{p.slug}</span>
-                          {p.name && p.name !== p.slug ? <span className={table.muted}> · {p.name}</span> : null}
+                          {p.name && p.name.toLowerCase() !== p.slug ? <span className={table.muted}> · {p.name}</span> : null}
                         </td>
                         <td>
                           {last ? (
@@ -175,7 +214,7 @@ export function PipelinesPage() {
                         </td>
                         <td className={table.actionCol}>
                           <div className={styles.actions}>
-                            <Button type="button" variant="ghost" size="compact" disabled={!!starting} onClick={() => setEditing({ existing: true, slug: p.slug, yaml: p.yaml_source })}>
+                            <Button type="button" variant="ghost" size="compact" disabled={!!starting} onClick={() => setEditing({ existing: true, slug: p.slug, source: p.id, drafts: {} })}>
                               Edit
                             </Button>
                             <Button type="button" variant="secondary" size="compact" icon={<Icon name="play" />} loading={starting === p.id} disabled={!!starting} onClick={() => void runPipeline(p)}>
@@ -191,13 +230,45 @@ export function PipelinesPage() {
             )}
           </Panel>
 
-          <Panel title="Runs" count={runs.length}>
+          <Panel
+            title="Recent runs"
+            count={visible.length === runs.length ? runs.length : `${visible.length} of ${runs.length}`}
+            actions={!loading && runs.length ? (
+              <div className={styles.filters}>
+                <input
+                  type="search"
+                  className={table.input}
+                  value={query}
+                  onChange={(e) => filterRuns("q", e.target.value)}
+                  placeholder="Search runs…"
+                  aria-label="Search runs by pipeline, number, status, ref or commit"
+                />
+                {refs.length > 1 || ref ? (
+                  <Select
+                    label="Filter by branch or tag"
+                    value={ref}
+                    placeholder={formatRef(ref)}
+                    onChange={(value) => filterRuns("ref", value)}
+                    options={[
+                      { value: "", label: "All refs" },
+                      ...refs.map((value) => ({ value, label: value.startsWith("refs/tags/") ? `Tag · ${formatRef(value)}` : formatRef(value) })),
+                    ]}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          >
             {loading ? (
               <TableSkeleton />
             ) : runs.length === 0 ? (
               <EmptyState title="No runs yet" description="Run a pipeline above, or push to a connected repository." />
+            ) : !visible.length ? (
+              <EmptyState
+                title="No matching runs"
+                action={<Button variant="secondary" onClick={() => setParams({}, { replace: true })}>Clear filters</Button>}
+              />
             ) : (
-              <DataTable>
+              <DataTable key={JSON.stringify([ref, query])}>
                 <thead>
                   <tr>
                     <th>Run</th>
@@ -209,17 +280,18 @@ export function PipelinesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {runs.map((run) => (
-                    <tr key={run.id} className={table.clickRow} onClick={() => navigate(`/pipelines/runs/${run.id}`)}>
-                      <td className={`mono ${table.nowrap}`}>
+                  {visible.map((run) => (
+                    <tr key={run.id} className={table.clickRow}>
+                      <td className="mono">
                         <Link to={`/pipelines/runs/${run.id}`}>
                           {slugByID[run.pipeline_id] ?? "pipeline"} #{run.number}
                         </Link>
+                        {run.git_ref ? <span className={styles.mobileRef} title={formatRef(run.git_ref)}>{formatRef(run.git_ref)}</span> : null}
                       </td>
                       <td>
                         <RunStatus status={run.status} />
                       </td>
-                      <td className={`mono ${table.wide}`}>
+                      <td className={`mono ${table.wide} ${styles.ref}`}>
                         {formatRef(run.git_ref) || "—"}
                         {run.git_sha ? <span className={table.muted}> {run.git_sha.slice(0, 7)}</span> : null}
                       </td>

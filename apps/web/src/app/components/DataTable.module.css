@@ -15,7 +15,7 @@
 
 .table th,
 .table td {
-  padding: var(--sy-space-2) var(--sy-space-3);
+  padding: var(--sy-space-3);
   text-align: left;
   border-bottom: 1px solid var(--sy-color-border-default);
   vertical-align: middle;
@@ -32,8 +32,9 @@
 }
 
 .table th {
+  padding-block: var(--sy-space-2);
   border-top: 1px solid var(--sy-color-border-default);
-  color: var(--sy-color-text-faint);
+  color: var(--sy-color-text-muted);
   font-weight: 500;
   font-size: 12px;
   line-height: 1.3;
@@ -41,16 +42,26 @@
   white-space: nowrap;
 }
 
-.table tbody tr {
-  transition: background var(--sy-duration-fast) var(--sy-ease-out);
+.table td {
+  overflow-wrap: break-word;
+  transition: background-color var(--sy-duration-fast) var(--sy-ease-out);
 }
 
-.table tbody tr:hover td {
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.table tbody tr:hover td,
+.table tbody tr:focus-within td {
   background: var(--sy-color-bg-hover);
 }
 
-.table td.mono,
-.table th.mono {
+.table :global(.status-mark__label) {
+  text-transform: capitalize;
+}
+
+.table td:global(.mono),
+.table th:global(.mono) {
   font-family: var(--sy-font-mono);
   font-size: 12px;
 }
@@ -76,8 +87,50 @@ td.actionCol > div {
   flex-wrap: nowrap;
 }
 
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sy-space-2);
+  padding: var(--sy-space-3) var(--sy-space-4);
+  border-top: 1px solid var(--sy-color-border-default);
+  color: var(--sy-color-text-muted);
+  font-size: var(--sy-text-sm-size);
+}
+
+.pagination > span {
+  margin-right: var(--sy-space-2);
+}
+
+.pagination button {
+  padding: 0;
+  width: var(--sy-control-height-compact);
+}
+
+.pagination svg {
+  display: block;
+}
+
 .clickRow {
+  position: relative;
   cursor: pointer;
+}
+
+.clickRow td:first-child > a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.clickRow td:first-child a,
+.clickRow .rowButton {
+  color: var(--sy-color-text-primary);
+  font-weight: 600;
+}
+
+.clickRow:hover td:first-child a,
+.clickRow:hover .rowButton {
+  color: var(--sy-color-action-primary);
 }
 
 .identityRow {
@@ -121,7 +174,7 @@ td.actionCol > div {
   padding: var(--sy-space-3) var(--sy-space-4);
 }
 
-.table td button:not(.rowButton):not(.rowMenu) {
+.table td button:not(.rowButton):not(.rowMenu):not([aria-haspopup]) {
   min-height: var(--sy-control-height-compact);
   padding-inline: var(--sy-space-4);
   font-size: 13px;
@@ -136,6 +189,7 @@ td.actionCol > div {
 
 .input,
 .textarea {
+  max-width: 100%;
   height: var(--sy-control-height-default);
   padding: 0 var(--sy-space-4);
   border: 1px solid var(--sy-color-border-control);
@@ -178,6 +232,11 @@ td.actionCol > div {
   font-size: 13px;
 }
 
+.stack,
+.stackTight {
+  --page-heading-gap: 0px;
+}
+
 .stack {
   display: flex;
   flex-direction: column;
@@ -211,26 +270,85 @@ td.actionCol > div {
   color: var(--sy-color-text-primary);
 }
 
-
 @media (max-width: 640px) {
-  .wide {
-    display: none;
+  .pagination button {
+    width: 40px;
+    min-height: 40px;
   }
 
   .table th,
   .table td {
-    padding-right: var(--sy-space-2);
-    padding-left: var(--sy-space-2);
+    padding-inline: var(--sy-space-2);
   }
 
-  .table th:first-child,
-  .table td:first-child {
-    padding-left: var(--sy-space-4);
+  .table[data-stacked],
+  .table[data-stacked] tbody {
+    display: block;
   }
 
-  .table th:last-child,
-  .table td:last-child {
-    padding-right: var(--sy-space-4);
+  .table[data-stacked] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table[data-stacked] tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--sy-space-2) var(--sy-space-3);
+    align-items: center;
+    padding: var(--sy-space-4);
+    border-top: 1px solid var(--sy-color-border-default);
+  }
+
+  .table[data-stacked] tbody td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .table[data-stacked] td {
+    grid-column: 1 / -1;
+  }
+
+  .table[data-stacked] td:first-child {
+    grid-column: 1;
+    font-weight: 600;
+  }
+
+  .table[data-stacked] td.actionCol {
+    grid-area: 1 / 2;
+    width: auto;
+    justify-self: end;
+  }
+
+  .table[data-stacked] td[data-label]::before {
+    content: attr(data-label);
+    display: inline-block;
+    min-width: 96px;
+    color: var(--sy-color-text-faint);
+    font: 12px/1.5 var(--sy-font-sans);
+  }
+
+  .table[data-stacked] .nowrap {
+    white-space: normal;
+  }
+
+  .table[data-stacked] tr:hover {
+    background: var(--sy-color-bg-hover);
+  }
+
+  .table[data-stacked] tr:hover td,
+  .table[data-stacked] tr:focus-within td {
+    background: none;
+  }
+
+  .wide {
+    display: none;
   }
 }
 

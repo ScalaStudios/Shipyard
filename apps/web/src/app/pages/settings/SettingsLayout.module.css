@@ -7,10 +7,10 @@
 
 .nav {
   position: sticky;
-  top: calc(48px + var(--sy-space-8));
+  top: calc(var(--topbar-height) + var(--sy-space-8));
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--sy-space-1);
 }
 
 .heading {
@@ -28,7 +28,8 @@
   display: flex;
   align-items: center;
   gap: var(--sy-space-2);
-  height: 32px;
+  height: 36px;
+  transition: background-color var(--sy-duration-fast), color var(--sy-duration-fast);
   padding: 0 var(--sy-space-2);
   border-radius: var(--sy-radius-control);
   color: var(--sy-color-text-muted);
@@ -45,7 +46,8 @@
 
 .linkActive {
   background: var(--sy-color-bg-selected);
-  color: var(--sy-color-text-primary);
+  color: var(--sy-color-action-primary);
+  font-weight: 600;
 }
 
 .linkActive svg {

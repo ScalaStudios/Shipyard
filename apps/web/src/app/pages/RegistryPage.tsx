@@ -256,18 +256,7 @@ shipyardToken=${registryToken}`;
 
   return (
     <div className={table.stack}>
-      <PageHeader
-        title="Registry"
-        description={
-          org ? (
-            <>
-              Packages, containers, and build artifacts for <strong>{org.name}</strong>. Maven layout also serves Gradle.
-            </>
-          ) : (
-            "Packages, containers, and build artifacts for your organization. Maven layout also serves Gradle."
-          )
-        }
-      />
+      <PageHeader title="Registry" />
 
       {!org ? (
         <EmptyState title="No organization selected" />
@@ -311,7 +300,7 @@ shipyardToken=${registryToken}`;
               count={packages.length}
               actions={
                 creatingPkg ? null : (
-                  <Button variant="secondary" size="compact" icon={<Icon name="add" />} onClick={() => setCreatingPkg(true)}>
+                  <Button variant="primary" icon={<Icon name="add" />} onClick={() => setCreatingPkg(true)}>
                     New repository
                   </Button>
                 )
@@ -352,7 +341,7 @@ shipyardToken=${registryToken}`;
                   description="Use New repository to publish Maven, npm, or generic artifacts from any project in this organization."
                 />
               ) : (
-                <DataTable>
+                <DataTable stacked>
                   <thead>
                     <tr>
                       <th>Repository</th>
@@ -370,9 +359,9 @@ shipyardToken=${registryToken}`;
                             {p.name}
                           </button>
                         </td>
-                        <td className={table.muted}>{p.project_name}</td>
-                        <td className={table.muted}>{formatLabel(p.format)}</td>
-                        <td>
+                        <td data-label="Project" className={table.muted}>{p.project_name}</td>
+                        <td data-label="Format" className={table.muted}>{formatLabel(p.format)}</td>
+                        <td data-label="Visibility">
                           <span className={p.public ? table.exposed : table.muted}>
                             <Icon name={p.public ? "globe" : "lock"} /> {p.public ? "Public" : "Private"}
                           </span>
@@ -464,7 +453,7 @@ shipyardToken=${registryToken}`;
                   description="Pipeline jobs upload them with the artifacts step."
                 />
               ) : (
-                <DataTable>
+                <DataTable stacked>
                   <thead>
                     <tr>
                       <th>Project</th>
@@ -479,10 +468,10 @@ shipyardToken=${registryToken}`;
                       <tr key={a.id}>
                         <td className={table.muted}>{a.project_name}</td>
                         <td>{a.name}</td>
-                        <td className="mono" title={a.digest}>
+                        <td data-label="Digest" className="mono" title={a.digest}>
                           {a.digest.slice(0, 16)}
                         </td>
-                        <td>{formatBytes(a.size_bytes)}</td>
+                        <td data-label="Size">{formatBytes(a.size_bytes)}</td>
                         <td className={table.actionCol}>
                           <a href={`/api/v1/orgs/${org.id}/projects/${a.project_id}/artifacts/${a.id}/download`}>
                             <Button variant="secondary" size="compact">

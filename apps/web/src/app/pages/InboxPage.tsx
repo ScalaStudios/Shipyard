@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, EmptyState, Panel, Segmented, StatusIcon } from "@shipyard/ui";
+import { usePagination } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
@@ -56,6 +57,8 @@ export function InboxPage() {
 
   const shown = filter === "unread" ? items.filter((n) => !n.read_at) : items;
 
+  const { visible, controls, reset } = usePagination(shown);
+
   return (
     <div className={table.stack}>
       <PageHeader
@@ -74,7 +77,10 @@ export function InboxPage() {
           <Segmented
             label="Show"
             value={filter}
-            onChange={setFilter}
+            onChange={(value) => {
+              setFilter(value);
+              reset();
+            }}
             options={[
               { value: "all", label: "All" },
               { value: "unread", label: "Unread" },
@@ -91,7 +97,7 @@ export function InboxPage() {
           />
         ) : (
           <ul className={styles.list}>
-            {shown.map((n) => (
+            {visible.map((n) => (
               <li key={n.id}>
                 <Link to={notificationHref(n)} className={styles.row} data-unread={!n.read_at || undefined} onClick={() => open(n)}>
                   <StatusIcon status={notificationStatus(n.kind)} />
@@ -112,6 +118,7 @@ export function InboxPage() {
             ))}
           </ul>
         )}
+        {!loading && controls}
       </Panel>
     </div>
   );

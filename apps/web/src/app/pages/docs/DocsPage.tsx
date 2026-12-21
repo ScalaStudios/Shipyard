@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { EmptyState } from "@shipyard/ui";
@@ -7,6 +7,7 @@ import { CodeBlock } from "../../components/CodeBlock";
 import { PageHeader } from "../../components/PageHeader";
 import { TableSkeleton } from "../../components/TableSkeleton";
 import { Tabs } from "../../components/Tabs";
+import { usePageTitle } from "../../lib/usePageTitle";
 import table from "../../components/DataTable.module.css";
 import styles from "./DocsPage.module.css";
 
@@ -269,6 +270,7 @@ function OperationView({ spec, op, picked, onPick }: { spec: Spec; op: Operation
 }
 
 export function DocsPage() {
+  usePageTitle("API reference");
   const query = useQuery({ queryKey: ["openapi"], queryFn: () => api.openapi() as Promise<Spec>, staleTime: Infinity });
   const [filter, setFilter] = useState("");
   const [lang, setLang] = useState(readLang);
@@ -282,6 +284,16 @@ export function DocsPage() {
     }
   }
   const spec = query.data;
+  useEffect(() => {
+    if (!spec || !location.hash) return;
+    const target = document.getElementById(location.hash.slice(1));
+    const group = target?.closest("details");
+    if (group) {
+      group.open = true;
+      target?.scrollIntoView();
+    }
+  }, [spec]);
+
   const ops = useMemo(() => (spec ? operations(spec) : []), [spec]);
   const needle = filter.trim().toLowerCase();
   const visible = ops.filter((op) => !needle || `${op.method} ${op.path} ${op.summary} ${op.permission ?? ""}`.toLowerCase().includes(needle));
@@ -323,39 +335,42 @@ export function DocsPage() {
             ))}
           </nav>
           <div className={styles.content}>
-            <section className={styles.intro}>
-              <h2>Authentication</h2>
-              <p>
-                Send a personal access token as <code>Authorization: Bearer sy_pat_…</code>. Create one under{" "}
-                <Link to="/account/tokens/new">Access tokens</Link> with only the permissions listed on the endpoints you call. Examples read
-                the base URL from <code>SHIPYARD_URL</code> and the token from <code>SHIPYARD_TOKEN</code>.
-              </p>
-              <p>
-                A request outside the token's organizations or projects returns <code>404</code>, a missing permission returns{" "}
-                <code>403</code>, and repeated invalid tokens from one address return <code>429</code>.
-              </p>
-            </section>
+            {!visible.length ? <EmptyState title="No matching endpoints" /> : null}
+            {!needle ? (
+              <section className={styles.intro}>
+                <h2>Authentication</h2>
+                <p>
+                  Send a personal access token as <code>Authorization: Bearer sy_pat_…</code>. Create one under{" "}
+                  <Link to="/account/tokens/new">Access tokens</Link> with only the permissions listed on the endpoints you call. Examples read
+                  the base URL from <code>SHIPYARD_URL</code> and the token from <code>SHIPYARD_TOKEN</code>.
+                </p>
+                <p>
+                  A request outside the token's organizations or projects returns <code>404</code>, a missing permission returns{" "}
+                  <code>403</code>, and repeated invalid tokens from one address return <code>429</code>.
+                </p>
+              </section>
+            ) : null}
             {tags.map((tag) => (
-              <div key={tag}>
-                <h2 className={styles.tag}>{tag}</h2>
+              <details key={tag} open={Boolean(needle)}>
+                <summary className={styles.tag}>{tag}</summary>
                 {visible
                   .filter((op) => op.tag === tag)
                   .map((op) => (
                     <OperationView key={anchor(op)} spec={spec} op={op} picked={lang} onPick={pickLang} />
                   ))}
-              </div>
+              </details>
             ))}
-            {needle ? null : (
-              <div>
-                <h2 className={styles.tag}>Schemas</h2>
+            {visible.length ? (
+              <details>
+                <summary className={styles.tag}>Schemas</summary>
                 {Object.entries(spec.components.schemas).map(([name, schema]) => (
                   <section key={name} id={`schema-${name}`} className={styles.op}>
                     <h3 className={`${styles.opTitle} mono`}>{name}</h3>
                     {schema.properties ? <Properties spec={spec} schema={schema} /> : <span className={styles.desc}>{typeLabel(schema)}</span>}
                   </section>
                 ))}
-              </div>
-            )}
+              </details>
+            ) : null}
           </div>
         </div>
       )}

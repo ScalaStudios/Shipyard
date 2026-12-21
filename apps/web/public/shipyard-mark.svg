@@ -1,14 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Shipyard">
-  <rect width="64" height="64" rx="12" fill="#111111"/>
-  <path d="M8 40h40l6 8H10l-2-8z" fill="#FA7E26"/>
-  <path d="M10 40h36v-3H12l-2 3z" fill="#E06A18"/>
-  <rect x="38" y="28" width="10" height="9" rx="1.5" fill="#FAFAF9"/>
-  <rect x="40" y="30" width="3" height="3" rx="0.5" fill="#44403A"/>
-  <rect x="44.5" y="30" width="2" height="3" rx="0.5" fill="#44403A"/>
-  <rect x="12" y="30" width="8" height="7" rx="1" fill="#FC4F1B"/>
-  <rect x="21" y="30" width="8" height="7" rx="1" fill="#F7AD31"/>
-  <rect x="30" y="30" width="7" height="7" rx="1" fill="#FDB07C"/>
-  <rect x="14" y="22" width="8" height="7" rx="1" fill="#F7AD31"/>
-  <rect x="23" y="22" width="8" height="7" rx="1" fill="#FA7E26"/>
-  <path d="M6 50c4 2 8 2 12 0s8-2 12 0 8 2 12 0 8-2 12 0" stroke="#44403A" stroke-width="1.5" fill="none" stroke-linecap="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Shipyard"><defs><linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="35.0" y1="2.0" x2="65.0" y2="96.0"><stop offset="0" stop-color="#FFBA5A"/><stop offset="0.32" stop-color="#FF7628"/><stop offset="0.63" stop-color="#EB4714"/><stop offset="1" stop-color="#A5260E"/></linearGradient><style>@media (prefers-color-scheme:dark){stop:nth-child(1){stop-color:#FFD07D}stop:nth-child(2){stop-color:#FF993C}stop:nth-child(3){stop-color:#FF702A}stop:nth-child(4){stop-color:#F14B16}}</style></defs><g fill="url(#mark)"><path d="M9 55V32Q9 27 14 27H20V15Q20 10 25 10H40V31H48V21H65Q70 21 70 26V44C50 52 27 44 9 55Z"/><path d="M1 68C24 45 66 69 99 31C95 67 76 89 48 89H26Q11 89 1 68Z"/></g></svg>

@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button, EmptyState, Panel, RunStatus, Select } from "@shipyard/ui";
-import { DataTable } from "../components/DataTable";
+import { DataTable, usePagination } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
 import { PageHeader } from "../components/PageHeader";
 import { useWorkspace } from "../context/WorkspaceContext";
@@ -50,6 +50,7 @@ export function ImportPage() {
   const [items, setItems] = useState<ForgeImportJobItem[]>([]);
   const [pollNote, setPollNote] = useState("");
 
+  const repoPages = usePagination(repos);
   const selectedRepos = useMemo(() => repos.filter((r) => selected[r.full_name]), [repos, selected]);
   const browseProviders = useMemo(
     () => providers.filter((p) => p.family === "gitea" || p.family === "github"),
@@ -197,6 +198,7 @@ export function ImportPage() {
         include_archived: includeArchived,
       });
       const list = res.repos ?? [];
+      repoPages.reset();
       setRepos(list);
       setSelected((prev) => {
         const next: Record<string, boolean> = {};
@@ -248,7 +250,7 @@ export function ImportPage() {
     <div className={table.stack}>
       <PageHeader
         title="Import repositories"
-        description="Connect your forge account or paste a PAT, pick a remote organization, and import each repository as a Shipyard project with webhook wiring."
+        description="Connect a forge to import repositories as Shipyard projects."
       />
 
       {!org ? (
@@ -280,7 +282,7 @@ export function ImportPage() {
                 (id === "org" && (step === "repos" || step === "progress")) ||
                 (id === "repos" && step === "progress");
               return (
-                <li key={id} className={active ? styles.stepActive : done ? styles.stepDone : styles.step}>
+                <li key={id} aria-current={active ? "step" : undefined} className={active ? styles.stepActive : done ? styles.stepDone : styles.step}>
                   {label}
                 </li>
               );
@@ -443,7 +445,8 @@ export function ImportPage() {
                 <div className={table.formRow}>
                   <input
                     className={table.input}
-                    placeholder="filter"
+                    aria-label="Filter repositories"
+                    placeholder="Filter repositories…"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
@@ -470,7 +473,7 @@ export function ImportPage() {
                 <EmptyState title="No repositories" description="Try another org or clear the filter." />
               ) : (
                 <div className={styles.repoList}>
-                  {repos.map((repo) => (
+                  {repoPages.visible.map((repo) => (
                     <label key={repo.full_name} className={styles.repoRow}>
                       <input
                         type="checkbox"
@@ -486,6 +489,7 @@ export function ImportPage() {
                   ))}
                 </div>
               )}
+              {repoPages.controls}
               <div className={table.toolbar}>
                 <Button type="button" variant="ghost" onClick={() => setStep("org")}>
                   Back

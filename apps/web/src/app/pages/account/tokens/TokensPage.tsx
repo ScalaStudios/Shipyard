@@ -63,7 +63,7 @@ export function TokensPage() {
             description={needle ? "Try a different name, prefix or permission." : "Create a token to call the API from scripts, CI or the CLI."}
           />
         ) : (
-          <DataTable>
+          <DataTable stacked key={`${showRevoked}:${query}`}>
             <thead>
               <tr>
                 <th>Token</th>
@@ -77,18 +77,18 @@ export function TokensPage() {
             </thead>
             <tbody>
               {list.map((t) => (
-                <tr key={t.id} className={table.clickRow} onClick={() => navigate(`/account/tokens/${t.id}`)}>
+                <tr key={t.id} className={table.clickRow}>
                   <td>
-                    <Link to={`/account/tokens/${t.id}`} className={styles.name} onClick={(e) => e.stopPropagation()}>
+                    <Link to={`/account/tokens/${t.id}`} className={styles.name}>
                       {t.name}
                     </Link>
                     {t.description ? <div className={styles.desc}>{t.description}</div> : null}
                   </td>
-                  <td className="mono">{t.prefix}…</td>
-                  <td className={styles.scope}>{scopeSummary(t, orgName)}</td>
-                  <td>{t.kind === "legacy" ? <span className={table.muted}>Not limited</span> : <span title={(t.permissions ?? []).join(", ")}>{t.permissions?.length ?? 0}</span>}</td>
-                  <td>{timeUntil(t.expires_at)}</td>
-                  <td className={table.nowrap}>{t.last_used_at ? timeAgo(t.last_used_at) : <span className={table.muted}>Never</span>}</td>
+                  <td data-label="Prefix" className="mono">{t.prefix}…</td>
+                  <td data-label="Access" className={styles.scope}>{scopeSummary(t, orgName)}</td>
+                  <td data-label="Permissions">{t.kind === "legacy" ? <span className={table.muted}>Not limited</span> : <span title={(t.permissions ?? []).join(", ")}>{t.permissions?.length ?? 0}</span>}</td>
+                  <td data-label="Expires">{timeUntil(t.expires_at)}</td>
+                  <td data-label="Last used" className={table.nowrap}>{t.last_used_at ? timeAgo(t.last_used_at) : <span className={table.muted}>Never</span>}</td>
                   <td>
                     <TokenStatus token={t} />
                   </td>

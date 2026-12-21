@@ -26,7 +26,7 @@ export function SessionsPage() {
         {sessions.isPending ? (
           <TableSkeleton />
         ) : (
-          <DataTable>
+          <DataTable stacked>
             <thead>
               <tr>
                 <th>Client</th>
@@ -42,9 +42,9 @@ export function SessionsPage() {
                   <td>
                     {describeAgent(s.user_agent)} {s.current ? <Tag>This browser</Tag> : null}
                   </td>
-                  <td className="mono">{s.ip || "—"}</td>
-                  <td className={table.nowrap}>{timeAgo(s.created_at)}</td>
-                  <td className={table.nowrap}>{formatDate(s.expires_at)}</td>
+                  <td data-label="IP address" className="mono">{s.ip || "—"}</td>
+                  <td data-label="Signed in" className={table.nowrap}>{timeAgo(s.created_at)}</td>
+                  <td data-label="Expires" className={table.nowrap}>{formatDate(s.expires_at)}</td>
                   <td className={table.actionCol}>
                     {s.current ? null : (
                       <Button size="compact" variant="dangerOutline" loading={revoke.isPending && revoke.variables === s.id} onClick={() => revoke.mutate(s.id)}>

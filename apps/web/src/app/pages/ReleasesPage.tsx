@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Button, EmptyState, Panel } from "@shipyard/ui";
 import { DataTable } from "../components/DataTable";
 import table from "../components/DataTable.module.css";
-import { FormField, formStyles as form } from "../components/FormField";
+import { FormField, FormToggle, formStyles as form } from "../components/FormField";
 import { ProjectChooser } from "../components/ProjectChooser";
 import { PageHeader } from "../components/PageHeader";
 import { TableSkeleton } from "../components/TableSkeleton";
@@ -17,8 +17,15 @@ export function ReleasesPage() {
   const [releases, setReleases] = useState<Release[]>([]);
   const [version, setVersion] = useState("");
   const [title, setTitle] = useState("");
+  const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  function showReleaseForm(open: boolean) {
+    setCreating(open);
+    setVersion("");
+    setTitle("");
+  }
 
   async function refresh() {
     if (!org || !project) {
@@ -35,6 +42,7 @@ export function ReleasesPage() {
   }
 
   useEffect(() => {
+    showReleaseForm(false);
     setLoading(true);
     void refresh().catch((err) => setError(err instanceof Error ? err.message : "failed to load releases"));
   }, [org?.id, project?.id]);
@@ -45,8 +53,7 @@ export function ReleasesPage() {
     setBusy(true);
     try {
       await api.createRelease(org.id, project.id, { version, title: title || version });
-      setVersion("");
-      setTitle("");
+      showReleaseForm(false);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to create release");
@@ -57,40 +64,47 @@ export function ReleasesPage() {
 
   return (
     <div className={table.stack}>
-      <PageHeader title="Releases" description="Versioned release records that can be deployed to environments." />
+      <PageHeader
+        title="Releases"
+        actions={project && (
+          <FormToggle label="New release" open={creating} disabled={busy} onToggle={showReleaseForm} />
+        )}
+      />
       {!org || !project ? (
         <ProjectChooser purpose="Releases" />
       ) : (
-        <Panel title="Releases" count={releases.length}>
-          <form className={form.row} onSubmit={createRelease}>
-            <FormField label="Version" htmlFor="release-version">
-              <input
-                id="release-version"
-                className={table.input}
-                placeholder="1.4.0"
-                value={version}
-                onChange={(e) => setVersion(e.target.value)}
-                required
-              />
-            </FormField>
-            <FormField label="Title" htmlFor="release-title">
-              <input
-                id="release-title"
-                className={table.input}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </FormField>
-            <div className={form.action}>
-              <Button type="submit" variant="primary" loading={busy}>
-                Create release
-              </Button>
-            </div>
-          </form>
+        <Panel title="Release history" count={releases.length}>
+          {creating ? (
+            <form className={form.row} onSubmit={createRelease}>
+              <FormField label="Version" htmlFor="release-version">
+                <input
+                  id="release-version"
+                  className={table.input}
+                  placeholder="1.4.0"
+                  value={version}
+                  onChange={(e) => setVersion(e.target.value)}
+                  required
+                />
+              </FormField>
+              <FormField label="Title" htmlFor="release-title">
+                <input
+                  id="release-title"
+                  className={table.input}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </FormField>
+              <div className={form.action}>
+                <Button type="submit" variant="primary" loading={busy}>
+                  Create release
+                </Button>
+              </div>
+            </form>
+          ) : null}
           {loading ? (
             <TableSkeleton />
           ) : releases.length === 0 ? (
-            <EmptyState title="No releases yet" description="Create one above to make a version deployable." />
+            <EmptyState title="No releases yet" description="Create a release to deploy a version to an environment." />
           ) : (
             <DataTable>
               <thead>

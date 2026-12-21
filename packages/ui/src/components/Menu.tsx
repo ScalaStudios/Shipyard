@@ -30,7 +30,7 @@ export function Menu({
   width?: number | "trigger";
 }) {
   const [open, setOpen] = useState(false);
-  const [style, setStyle] = useState<CSSProperties>({});
+  const [style, setStyle] = useState<CSSProperties & { "--menu-space"?: string }>({});
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -44,7 +44,13 @@ export function Menu({
       const left = Math.min(Math.max(8, placement === "bottom-end" ? r.right - w : placement === "right-end" ? r.right + 8 : r.left), window.innerWidth - w - 8);
       if (placement === "top-start") setStyle({ left, bottom: window.innerHeight - r.top + 6, width: w });
       else if (placement === "right-end") setStyle({ left, bottom: window.innerHeight - r.bottom, width: w });
-      else setStyle({ left, top: r.bottom + 6, width: w });
+      else {
+        const below = window.innerHeight - r.bottom - 16;
+        const above = r.top - 16;
+        const flip = above > below && below < (listRef.current?.scrollHeight ?? 0);
+        const offset = flip ? { bottom: window.innerHeight - r.top + 8 } : { top: r.bottom + 8 };
+        setStyle({ left, width: w, ...offset, "--menu-space": `${Math.max(0, flip ? above : below)}px` });
+      }
     }
     place();
     window.addEventListener("resize", place);
@@ -118,6 +124,7 @@ export function Menu({
                     type="button"
                     role={checkable ? "menuitemradio" : "menuitem"}
                     aria-checked={checkable ? item.checked : undefined}
+                    title={typeof item.label === "string" ? item.label : undefined}
                     tabIndex={-1}
                     className={styles.item}
                     data-danger={item.danger || undefined}

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Button, Icon } from "@shipyard/ui";
 import styles from "./FormField.module.css";
 
 export function FormField({
@@ -20,6 +21,26 @@ export function FormField({
       {children}
       {hint ? <p className={styles.hint}>{hint}</p> : null}
     </div>
+  );
+}
+
+export function FormToggle({ label, open, onToggle, disabled }: {
+  label: string;
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      variant={open ? "secondary" : "primary"}
+      icon={open ? undefined : <Icon name="add" />}
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={() => onToggle(!open)}
+    >
+      {open ? "Cancel" : label}
+    </Button>
   );
 }
 

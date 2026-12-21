@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Button, EmptyState, HoldToConfirm, Panel, Select, Tag } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
-import { FormField, formStyles as form } from "../../components/FormField";
+import { FormField, FormToggle, formStyles as form } from "../../components/FormField";
 import { PageHeader } from "../../components/PageHeader";
 import { UserIdentity } from "../../components/UserIdentity";
 import { useWorkspace } from "../../context/WorkspaceContext";
@@ -17,6 +17,7 @@ export function MembersSettingsPage() {
   const [login, setLogin] = useState("");
   const [role, setRole] = useState("developer");
   const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const canManage = org?.role === "owner" || org?.role === "admin";
 
@@ -28,6 +29,12 @@ export function MembersSettingsPage() {
     );
   }, [members, query]);
 
+  function showMemberForm(open: boolean) {
+    setCreating(open);
+    setLogin("");
+    setRole("developer");
+  }
+
   async function refresh() {
     if (!org) {
       setMembers([]);
@@ -38,6 +45,7 @@ export function MembersSettingsPage() {
   }
 
   useEffect(() => {
+    showMemberForm(false);
     void refresh().catch((err) => setError(err instanceof Error ? err.message : "failed to load members"));
   }, [org?.id]);
 
@@ -47,7 +55,7 @@ export function MembersSettingsPage() {
     setBusy(true);
     try {
       await api.addMember(org.id, { login, role });
-      setLogin("");
+      showMemberForm(false);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to add member");
@@ -84,11 +92,35 @@ export function MembersSettingsPage() {
 
   return (
     <div className={table.stack}>
-      <PageHeader title="Members" description="Organization membership and roles for the selected org." />
-      <Panel
-        title="All members"
-        count={members.length}
-      >
+      <PageHeader
+        title="Members"
+        actions={canManage && (
+          <FormToggle label="Add member" open={creating} disabled={busy} onToggle={showMemberForm} />
+        )}
+      />
+      <Panel>
+        {canManage && creating ? (
+          <form className={form.row} onSubmit={invite}>
+            <FormField label="Username or email" htmlFor="member-login">
+              <input
+                id="member-login"
+                className={table.input}
+                value={login}
+                onChange={(e) => setLogin(e.target.value)}
+                required
+                disabled={!org}
+              />
+            </FormField>
+            <FormField label="Role" htmlFor="member-role">
+              <Select id="member-role" label="Role" value={role} onChange={setRole} disabled={!org} options={ROLES.map((r) => ({ value: r, label: r }))} />
+            </FormField>
+            <div className={form.action}>
+              <Button type="submit" variant="primary" loading={busy} disabled={!org}>
+                Add member
+              </Button>
+            </div>
+          </form>
+        ) : null}
         {!org ? (
           <EmptyState title="Select an organization" />
         ) : members.length === 0 ? (
@@ -112,7 +144,7 @@ export function MembersSettingsPage() {
             {filtered.length === 0 ? (
               <EmptyState title="No matching members" description="No username or display name matches that search." />
             ) : (
-              <DataTable>
+              <DataTable key={query} stacked>
                 <thead>
                   <tr>
                     <th>User</th>
@@ -139,7 +171,7 @@ export function MembersSettingsPage() {
                             </div>
                           )}
                         </td>
-                        <td className={`${table.muted} ${table.nowrap}`}>{formatTime(m.created_at)}</td>
+                        <td data-label="Joined" className={`${table.muted} ${table.nowrap}`}>{formatTime(m.created_at)}</td>
                         <td className={table.actionCol}>
                           {canManage && !self ? (
                             <HoldToConfirm size="sm" doneLabel="Removed" disabled={busy} onConfirm={() => void remove(m)}>
@@ -155,29 +187,6 @@ export function MembersSettingsPage() {
             )}
           </>
         )}
-      </Panel>
-
-      <Panel title="Add member">
-        <form className={form.row} onSubmit={invite}>
-          <FormField label="Username or email" htmlFor="member-login">
-            <input
-              id="member-login"
-              className={table.input}
-              value={login}
-              onChange={(e) => setLogin(e.target.value)}
-              required
-              disabled={!org}
-            />
-          </FormField>
-          <FormField label="Role" htmlFor="member-role">
-            <Select id="member-role" label="Role" value={role} onChange={setRole} disabled={!org} options={ROLES.map((r) => ({ value: r, label: r }))} />
-          </FormField>
-          <div className={form.action}>
-            <Button type="submit" variant="primary" loading={busy} disabled={!org}>
-              Add member
-            </Button>
-          </div>
-        </form>
       </Panel>
     </div>
   );

@@ -1,11 +1,11 @@
-<p align="center">
-  <img src="docs/brand/shipyard-mark.svg" alt="Shipyard" width="96" height="96" />
-</p>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/readme-dark.svg" />
+    <img src="docs/brand/readme-light.svg" width="100%" alt="Shipyard · One control plane for software delivery." />
+  </picture>
+</h1>
 
-<h1 align="center">Shipyard</h1>
-
 <p align="center">
-  <strong>One control plane for software delivery.</strong><br />
   Pipelines, distributed runners, artifacts, npm &amp; Maven packages, an OCI registry, releases and deployments — in a single self-hosted product.
 </p>
 

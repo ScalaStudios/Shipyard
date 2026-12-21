@@ -1,6 +1,7 @@
 .tablist {
   display: flex;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
   align-items: center;
   gap: var(--sy-space-6);
   padding: 0;
@@ -10,10 +11,11 @@
 
 .tab {
   min-height: var(--sy-control-height-default);
-  margin-bottom: -1px;
+  position: relative;
+  flex: none;
   padding: 0;
   border: 0;
-  border-bottom: 2px solid transparent;
+  outline-offset: -2px;
   background: transparent;
   color: var(--sy-color-text-faint);
   font-size: var(--sy-text-md-size);
@@ -30,5 +32,29 @@
 
 .active {
   color: var(--sy-color-text-primary);
-  border-bottom-color: var(--sy-color-ember);
+  font-weight: 600;
+}
+
+.active::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--sy-color-ember);
+  content: "";
+  animation: underline var(--sy-duration) var(--sy-ease-out);
+}
+
+@keyframes underline {
+  from { transform: scaleX(0.4); opacity: 0; }
+}
+
+@media (max-width: 640px) {
+  .tablist {
+    gap: var(--sy-space-4);
+  }
+
+  .tab {
+    min-height: 40px;
+    font-size: var(--sy-text-sm-size);
+  }
 }

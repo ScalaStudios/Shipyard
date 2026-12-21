@@ -3,7 +3,7 @@
   z-index: 60;
   display: flex;
   flex-direction: column;
-  max-height: min(420px, 70vh);
+  max-height: min(420px, 70vh, var(--menu-space, 100vh));
   overflow-y: auto;
   padding: var(--sy-space-1);
   background: var(--sy-color-bg-raised);

@@ -121,10 +121,9 @@ export function DeploymentsPage() {
     <div className={table.stack}>
       <PageHeader
         title="Deployments"
-        description={project ? <>Promote releases of {project.name} into its environments.</> : "Promote releases into named environments."}
         actions={
           project && canDeploy && !adding ? (
-            <Button type="button" variant="secondary" icon={<Icon name="add" />} onClick={() => setAdding(true)}>
+            <Button type="button" variant="primary" icon={<Icon name="add" />} onClick={() => setAdding(true)}>
               Add environment
             </Button>
           ) : null
@@ -164,7 +163,7 @@ export function DeploymentsPage() {
             ) : environments.length === 0 ? (
               <EmptyState title="No environments yet" description="Add an environment, then deploy a release into it." />
             ) : (
-              <DataTable>
+              <DataTable stacked pageSize={5}>
                 <thead>
                   <tr>
                     <th>Environment</th>
@@ -191,8 +190,8 @@ export function DeploymentsPage() {
                             ) : null}
                           </div>
                         </td>
-                        <td className="mono">{live ? releaseByID[live.release_id]?.version ?? "Unknown release" : <span className={table.muted}>Nothing deployed</span>}</td>
-                        <td>
+                        <td data-label="Current" className="mono">{live ? releaseByID[live.release_id]?.version ?? "Unknown release" : <span className={table.muted}>Nothing deployed</span>}</td>
+                        <td data-label="Last deploy">
                           {last ? (
                             <span className={styles.last} title={formatTime(last.created_at)}>
                               <RunStatus status={last.status} />
@@ -245,7 +244,7 @@ export function DeploymentsPage() {
                     <th>Status</th>
                     <th>Environment</th>
                     <th>Release</th>
-                    <th>When</th>
+                    <th className={table.wide}>When</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -259,7 +258,7 @@ export function DeploymentsPage() {
                       </td>
                       <td>{envByID[d.environment_id]?.name ?? "Deleted environment"}</td>
                       <td className="mono">{releaseByID[d.release_id]?.version ?? "Deleted release"}</td>
-                      <td className={`${table.muted} ${table.nowrap}`} title={formatTime(d.created_at)}>
+                      <td className={`${table.muted} ${table.nowrap} ${table.wide}`} title={formatTime(d.created_at)}>
                         {timeAgo(d.created_at)}
                       </td>
                     </tr>

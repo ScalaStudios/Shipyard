@@ -1,8 +1,8 @@
 .steps {
   display: flex;
-  flex-wrap: wrap;
+  overflow-x: auto;
   gap: var(--sy-space-2);
-  margin: 0 0 var(--sy-space-6);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -13,9 +13,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sy-space-2);
-  padding: var(--sy-space-1) var(--sy-space-3);
-  border: 1px solid var(--sy-color-border-default);
-  border-radius: var(--sy-radius-control);
+  padding-block: var(--sy-space-1);
+  white-space: nowrap;
   color: var(--sy-color-text-faint);
   font-size: 13px;
   line-height: 1.55;
@@ -23,12 +22,34 @@
 }
 
 .stepActive {
-  border-color: var(--sy-color-action-primary);
-  color: var(--sy-color-text-primary);
+  font-weight: 600;
+  color: var(--sy-color-action-primary);
 }
 
 .stepDone {
   color: var(--sy-color-text-primary);
+}
+
+.steps li + li::before {
+  content: "";
+  width: 16px;
+  height: 1px;
+  background: var(--sy-color-border-strong);
+}
+
+@media (max-width: 480px) {
+  .steps {
+    gap: var(--sy-space-1);
+  }
+
+  .steps li {
+    gap: var(--sy-space-1);
+    font-size: 12px;
+  }
+
+  .steps li + li::before {
+    width: 8px;
+  }
 }
 
 .connectRow {
@@ -50,8 +71,6 @@
 .repoList {
   display: flex;
   flex-direction: column;
-  max-height: 420px;
-  overflow: auto;
   border-top: 1px solid var(--sy-color-border-default);
 }
 
@@ -76,6 +95,7 @@
 }
 
 .repoName {
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.3;
   color: var(--sy-color-text-primary);

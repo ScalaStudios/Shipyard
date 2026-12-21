@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import styles from "./Segmented.module.css";
 
 export function Segmented<T extends string | number>({
@@ -14,12 +15,22 @@ export function Segmented<T extends string | number>({
   label?: string;
   labelledBy?: string;
 }) {
+  const name = useId();
+  const reducedMotion = useReducedMotion();
   return (
     <div className={styles.segmented} role="radiogroup" aria-label={label} aria-labelledby={labelledBy}>
       {options.map((o) => (
-        <button key={String(o.value)} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}>
+        <label key={String(o.value)}>
+          <input type="radio" name={name} checked={value === o.value} onChange={() => onChange(o.value)} />
+          {value === o.value ? (
+            <motion.span
+              className={styles.selection}
+              layoutId={reducedMotion ? undefined : name}
+              transition={{ type: "spring", stiffness: 550, damping: 38 }}
+            />
+          ) : null}
           {o.label}
-        </button>
+        </label>
       ))}
     </div>
   );

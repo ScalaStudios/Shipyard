@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Icon, Menu, type MenuItem } from "@shipyard/ui";
 import { Avatar } from "../app/components/Avatar";
@@ -27,6 +27,8 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
   const location = useLocation();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const { theme, setTheme } = useTheme();
@@ -37,7 +39,19 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
   useEffect(() => {
     setDrawerOpen(false);
     clearError();
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    sidebar.current?.querySelector<HTMLElement>("a")?.focus();
+    const desktop = window.matchMedia("(min-width: 961px)");
+    const close = () => setDrawerOpen(false);
+    desktop.addEventListener("change", close);
+    return () => {
+      desktop.removeEventListener("change", close);
+      menuButton.current?.focus();
+    };
+  }, [drawerOpen]);
 
   useEffect(() => {
     try {
@@ -55,7 +69,7 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
       } else if ((event.metaKey || event.ctrlKey) && event.key === "\\") {
         event.preventDefault();
         setCollapsed((value) => !value);
-      } else if (event.key === "Escape") {
+      } else if (event.key === "Escape" && !event.defaultPrevented) {
         setDrawerOpen(false);
       }
     }
@@ -105,11 +119,28 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
 
   return (
     <div className={styles.shell} data-collapsed={collapsed || undefined}>
-      <aside className={styles.sidebar} data-open={drawerOpen || undefined} aria-label="Sidebar">
+      <a className={styles.skip} href="#main" hidden={drawerOpen}>Skip to content</a>
+      <aside ref={sidebar} className={styles.sidebar} data-open={drawerOpen || undefined} aria-label="Sidebar">
+        <div className={styles.brandRow}>
+          <Link className={styles.brand} to="/" aria-label="Shipyard home" onClick={() => setDrawerOpen(false)}>
+            <img src="/shipyard-mark.svg" width={32} height={32} alt="" />
+            <span className={styles.collapsible}>Shipyard</span>
+          </Link>
+          <button
+            type="button"
+            className={styles.collapseButton}
+            onClick={() => setCollapsed((value) => !value)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-pressed={collapsed}
+            title={collapsed ? "Expand sidebar (Ctrl \\)" : "Collapse sidebar (Ctrl \\)"}
+          >
+            <Icon name="sidebar" />
+          </button>
+        </div>
         <div className={styles.sideHead}>
           {loading ? null : orgs.length === 0 ? (
-            <Link className={styles.orgButton} to="/projects">
-              <img className={styles.mark} src="/shipyard-mark.svg" width={24} height={24} alt="" />
+            <Link className={styles.orgButton} to="/projects?new=org" aria-label="Create organization">
+              <Icon name="organization" size={18} />
               <span className={styles.orgName}>Create organization</span>
             </Link>
           ) : (
@@ -119,7 +150,7 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
               items={orgItems}
               trigger={
                 <>
-                  <img className={styles.mark} src="/shipyard-mark.svg" width={24} height={24} alt="" />
+                  <Icon name="organization" size={18} />
                   <span className={styles.orgName}>{org?.name ?? "Shipyard"}</span>
                   <span className={styles.collapsible}>
                     <Icon name="chevronDown" size={14} />
@@ -129,12 +160,6 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
             />
           )}
         </div>
-
-        <button type="button" className={styles.search} onClick={() => setPaletteOpen(true)} aria-label="Search" title="Search (Ctrl K)">
-          <Icon name="search" />
-          <span className={styles.collapsible}>Search</span>
-          <kbd className={styles.kbd}>Ctrl K</kbd>
-        </button>
 
         <nav className={styles.nav} aria-label="Primary">
           {NAV_GROUPS.map((group) => {
@@ -148,12 +173,14 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
                     key={item.id}
                     to={item.to}
                     end={item.to === "/"}
+                    aria-label={item.label}
+                    onClick={() => setDrawerOpen(false)}
                     title={collapsed ? item.label : undefined}
                     className={({ isActive }) => (isActive ? styles.navActive : styles.navItem)}
                   >
                     {({ isActive }) => (
                       <>
-                        <Icon name={item.icon} variant={isActive ? "Bold" : "Linear"} />
+                        <Icon name={item.icon} size={18} variant={isActive ? "Bold" : "Linear"} />
                         <span className={styles.collapsible}>{item.label}</span>
                       </>
                     )}
@@ -172,7 +199,7 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
             items={accountItems}
             trigger={
               <>
-                <Avatar name={displayName} userID={user.id} size="sm" />
+                <Avatar name={displayName} userID={user.id} />
                 <span className={styles.accountText}>
                   <span className={styles.accountName}>{displayName}</span>
                   <span className={styles.accountMeta}>{user.is_admin ? "Instance admin" : `@${user.username}`}</span>
@@ -180,25 +207,16 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
               </>
             }
           />
-          <button
-            type="button"
-            className={styles.collapseButton}
-            onClick={() => setCollapsed((value) => !value)}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-pressed={collapsed}
-            title={collapsed ? "Expand sidebar (Ctrl \\)" : "Collapse sidebar (Ctrl \\)"}
-          >
-            <Icon name="sidebar" />
-          </button>
         </div>
       </aside>
 
       {drawerOpen ? <button type="button" className={styles.scrim} aria-label="Close navigation" onClick={() => setDrawerOpen(false)} /> : null}
 
-      <div className={styles.main}>
+      <div className={styles.main} inert={drawerOpen}>
         <header className={styles.topbar}>
           <button
             type="button"
+            ref={menuButton}
             className={styles.menuButton}
             aria-label="Open navigation"
             aria-expanded={drawerOpen}
@@ -243,11 +261,16 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
                 }
               />
             ) : null}
+            <button type="button" className={styles.search} onClick={() => setPaletteOpen(true)} aria-label="Search" title="Search (Ctrl K)">
+              <Icon name="search" />
+              <span>Search</span>
+              <kbd className={styles.kbd}>Ctrl K</kbd>
+            </button>
             <NotificationBell />
           </div>
         </header>
 
-        <main className={styles.content} id="main">
+        <main className={styles.content} id="main" tabIndex={-1}>
           {error ? (
             <div className={styles.banner} role="alert">
               <Icon name="danger" />

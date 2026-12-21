@@ -13,7 +13,7 @@ import { usePageTitle } from "../lib/usePageTitle";
 import styles from "./RunDetailPage.module.css";
 
 const ACTIVE_STATUSES = ["pending", "queued", "running"];
-function readView(): "graph" | "list" {
+function readView(): "graph" | "list" | null {
   let saved: string | null = null;
   try {
     saved = localStorage.getItem("shipyard.run.view");
@@ -21,7 +21,7 @@ function readView(): "graph" | "list" {
     saved = null;
   }
   if (saved === "graph" || saved === "list") return saved;
-  return "graph";
+  return null;
 }
 
 export function RunDetailPage() {
@@ -46,7 +46,7 @@ function RunDetail({ orgID, runId }: { orgID: string; runId: string }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [busy, setBusy] = useState(false);
   const [rerunning, setRerunning] = useState(false);
-  const [view, setView] = useState<"graph" | "list">(readView);
+  const [preferredView, setView] = useState(readView);
   const [copied, setCopied] = useState(false);
   const inFlight = useRef(false);
   const selectedName = params.get("job");
@@ -185,9 +185,10 @@ function RunDetail({ orgID, runId }: { orgID: string; runId: string }) {
 
   const failedJobs = ordered.filter(isFailure);
   const finished = jobs.filter((item) => !isLive(item)).length;
-  const group = groups.find((items) => items.includes(job)) ?? [];
-  const rail = view === "list" ? ordered : group;
-  const showRail = rail.length > 1;
+  const compact = window.matchMedia("(max-width: 640px)").matches || groups.some((group) => group.length > 6);
+  const view = preferredView ?? (compact ? "list" : "graph");
+  const graph = view === "graph" && groups.length > 1;
+  const split = graph && groups.length <= 3 && groups.length < jobs.length;
   const now = Date.now();
 
   const ref = formatRef(run?.git_ref);
@@ -260,17 +261,20 @@ function RunDetail({ orgID, runId }: { orgID: string; runId: string }) {
               />
             ) : null}
           </div>
-          {view === "graph" && groups.length > 1 ? (
-            <RunGraph groups={groups} selected={job.id} onSelect={openJob} now={now} />
-          ) : null}
-          <div className={styles.inspector} data-rail={showRail || undefined}>
-            {showRail ? (
-              <RunJobList key={view === "list" ? "list" : group[0].id} jobs={rail} selected={job.id} onSelect={openJob} now={now} />
+          <div
+            className={styles.inspector}
+            data-columns={split ? groups.length : undefined}
+            data-list={(!graph && jobs.length > 1) || undefined}
+          >
+            {graph ? (
+              <RunGraph groups={groups} selected={job.id} onSelect={openJob} now={now} />
+            ) : jobs.length > 1 ? (
+              <RunJobList jobs={ordered} selected={job.id} onSelect={openJob} now={now} />
             ) : null}
-            <section className={styles.job} aria-labelledby="job-title">
+            <section key={job.id} className={styles.job} aria-labelledby="job-title">
               <div className={styles.jobHead}>
                 <h2 id="job-title">{job.name}</h2>
-                <RunStatus status={job.status} />
+                <RunStatus status={job.status} label={job.status.replaceAll("_", " ")} />
                 {job.started_at ? <span>{formatDuration(job.started_at, job.finished_at, now)}</span> : null}
                 {job.runner_name ? (
                   <Link to="/runners"><Icon name="runners" />{job.runner_name}</Link>
@@ -279,7 +283,7 @@ function RunDetail({ orgID, runId }: { orgID: string; runId: string }) {
                 ) : null}
               </div>
               {job.needs?.length ? (
-                <details key={job.id} className={styles.needs}>
+                <details className={styles.needs}>
                   <summary>Depends on {job.needs.length === 1 ? job.needs[0] : `${job.needs.length} jobs`}</summary>
                   {ordered.filter((item) => job.needs?.includes(item.name)).map((item) => (
                     <button type="button" key={item.id} onClick={() => openJob(item.id)}>
@@ -289,12 +293,11 @@ function RunDetail({ orgID, runId }: { orgID: string; runId: string }) {
                 </details>
               ) : null}
               <JobConsole
-                key={job.id}
                 job={job}
                 orgID={orgID}
                 projectID={runProjectID}
                 runActive={active}
-                runError={run.error_message}
+                runError={failedJobs.length && !isFailure(job) ? undefined : run.error_message}
                 fileName={`${pipelineLabel}-${run.number}-${job.name}.log`}
                 focusLine={job.name === selectedName ? focusLine : undefined}
                 lineHref={(line) => `?${jobSearch(job.name, line)}`}

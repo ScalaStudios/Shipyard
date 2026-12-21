@@ -80,7 +80,6 @@ export function ProjectsPage() {
     <div className={table.stack}>
       <PageHeader
         title="Projects"
-        description={org ? <>Repositories and services in <strong>{org.name}</strong>. Open one to see its pipelines.</> : "Repositories and services in this organization."}
         actions={
           org ? (
             <>
@@ -165,7 +164,7 @@ export function ProjectsPage() {
                 <input
                   type="search"
                   className={table.input}
-                  placeholder="Search projects"
+                  placeholder="Search projects…"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   aria-label="Search projects"
@@ -177,7 +176,7 @@ export function ProjectsPage() {
               {filtered.length === 0 ? (
                 <EmptyState title="No matching projects" description="No project name or description matches that search." />
               ) : (
-                <DataTable>
+                <DataTable key={query}>
                   <thead>
                     <tr>
                       <th>Name</th>
@@ -188,16 +187,9 @@ export function ProjectsPage() {
                   </thead>
                   <tbody>
                     {filtered.map((p) => (
-                      <tr
-                        key={p.id}
-                        className={table.clickRow}
-                        onClick={() => {
-                          setProjectID(p.id);
-                          navigate("/pipelines");
-                        }}
-                      >
+                      <tr key={p.id} className={table.clickRow}>
                         <td>
-                          <Link to="/pipelines" className={table.nowrap} onClick={() => setProjectID(p.id)}>
+                          <Link to="/pipelines" onClick={() => setProjectID(p.id)}>
                             {p.name}
                           </Link>
                           {project?.id === p.id ? <span className={table.muted}> · current</span> : null}

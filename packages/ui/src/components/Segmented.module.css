@@ -3,30 +3,58 @@
   flex-wrap: wrap;
   width: fit-content;
   max-width: 100%;
-  padding: 2px;
-  border: 1px solid var(--sy-color-border-default);
+  padding: var(--sy-space-1);
   border-radius: var(--sy-radius-control);
-  background: var(--sy-color-bg-subtle);
+  background: color-mix(in srgb, var(--sy-color-text-primary) 6%, transparent);
 }
 
-.segmented button {
-  height: 28px;
+.segmented label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sy-space-1);
+  position: relative;
+  isolation: isolate;
+  min-height: 28px;
   padding: 0 var(--sy-space-3);
-  border: 0;
-  border-radius: 4px;
-  background: none;
+  border-radius: var(--sy-radius-check);
   color: var(--sy-color-text-muted);
-  font: inherit;
-  font-size: var(--sy-text-sm-size);
+  font: 500 var(--sy-text-sm-size)/1.4 var(--sy-font-sans);
   cursor: pointer;
+  transition: color var(--sy-duration-fast);
 }
 
-.segmented button:hover {
+.segmented input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.segmented label:has(:focus-visible) {
+  outline: 2px solid var(--sy-color-focus-ring);
+  outline-offset: 1px;
+}
+
+.segmented label:hover {
   color: var(--sy-color-text-primary);
 }
 
-.segmented button[aria-checked="true"] {
-  background: var(--sy-color-bg-raised);
-  color: var(--sy-color-text-primary);
-  box-shadow: 0 0 0 1px var(--sy-color-border-strong);
+.segmented label:has(:checked) {
+  color: var(--sy-color-action-primary);
+}
+
+.selection {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--sy-color-bg-raised) 92%, white);
+  box-shadow: 0 1px 3px rgb(30 20 10 / 14%);
+}
+
+@media (max-width: 640px) {
+  .segmented label {
+    min-height: 32px;
+    padding: 0 var(--sy-space-2);
+  }
 }

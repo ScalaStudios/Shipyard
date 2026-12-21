@@ -221,7 +221,7 @@ export function RunnersPage() {
             description={canAdd ? "Add one. It appears here after its first heartbeat." : "An organization owner or admin can add one."}
           />
         ) : (
-          <DataTable>
+          <DataTable stacked>
             <thead>
               <tr>
                 <th>Runner</th>
@@ -243,7 +243,7 @@ export function RunnersPage() {
                     <td>
                       <StatusBadge status={tone}>{label}</StatusBadge>
                     </td>
-                    <td>
+                    <td data-label="Version">
                       <span className={styles.version}>
                         <span className="mono">{r.version || "unknown"}</span>
                         {r.requested_action ? (
@@ -255,7 +255,7 @@ export function RunnersPage() {
                         ) : null}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Current job">
                       {r.current_job ? (
                         <Link className={table.nowrap} to={`/pipelines/runs/${r.current_job.run_id}`}>
                           {r.current_job.project_name} #{r.current_job.run_number} · {r.current_job.name}
@@ -264,7 +264,7 @@ export function RunnersPage() {
                         <span className={table.muted}>None</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Pool">
                       {r.untrusted ? (
                         <Tag icon="lock" tone="warning" title="Runs fork pull requests only.">
                           Untrusted
@@ -274,7 +274,7 @@ export function RunnersPage() {
                       )}
                     </td>
                     <td className={`mono ${table.muted} ${table.wide}`}>{(r.labels ?? []).join(", ") || "None"}</td>
-                    <td className={styles.seen} title={r.last_heartbeat_at ? formatTime(r.last_heartbeat_at) : "No heartbeat yet"}>
+                    <td data-label="Last seen" className={styles.seen} title={r.last_heartbeat_at ? formatTime(r.last_heartbeat_at) : "No heartbeat yet"}>
                       {formatAge(heartbeatAgeMs(r.last_heartbeat_at, now))}
                     </td>
                     {runners.some(canManage) ? (

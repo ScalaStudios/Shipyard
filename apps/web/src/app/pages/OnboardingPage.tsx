@@ -1,25 +1,19 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Button, Panel, Tag } from "@shipyard/ui";
+import { Button, EmptyState, Icon, Panel, Tag } from "@shipyard/ui";
 import table from "../components/DataTable.module.css";
 import { PageHeader } from "../components/PageHeader";
 import { useWorkspace } from "../context/WorkspaceContext";
-import { api, OnboardingStatus } from "../api";
+import { TableSkeleton } from "../components/TableSkeleton";
+import { api } from "../api";
 import { usePageTitle } from "../lib/usePageTitle";
 import styles from "./OnboardingPage.module.css";
 
 export function OnboardingPage() {
   usePageTitle("Get started");
-  const { setError } = useWorkspace();
-  const [status, setStatus] = useState<OnboardingStatus | null>(null);
-
-  useEffect(() => {
-    void api
-      .onboarding()
-      .then(setStatus)
-      .catch((err) => setError(err instanceof Error ? err.message : "failed to load onboarding"));
-  }, []);
-
+  const { user } = useWorkspace();
+  const setup = useQuery({ queryKey: ["onboarding", user.id], queryFn: () => api.onboarding() });
+  const status = setup.data;
   const steps = status?.steps ?? [];
   const pending = steps.filter((s) => !s.done);
   const completed = steps.filter((s) => s.done);
@@ -30,7 +24,7 @@ export function OnboardingPage() {
         {list.map((step) => (
           <li key={step.id} className={step.done ? styles.stepDone : styles.step}>
             <span className={step.done ? styles.markDone : styles.mark} aria-hidden="true">
-              {step.done ? "✓" : ""}
+              {step.done ? <Icon name="check" /> : null}
             </span>
             <div className={styles.body}>
               <div className={styles.title}>
@@ -60,17 +54,23 @@ export function OnboardingPage() {
     <div className={table.stack}>
       <PageHeader
         title="Get started"
-        description="Everything needed to take this instance from empty to shipping. Steps update as you complete them."
+        description="Complete the required steps to run your first pipeline."
       />
-      <Panel title={status?.complete ? "Setup complete" : "Setup checklist"} count={`${completed.length} of ${steps.length} done`}>
-        {pending.length ? renderSteps(pending) : null}
-        {completed.length ? (
-          <details className={styles.completed}>
-            <summary>{completed.length} completed</summary>
-            {renderSteps(completed)}
-          </details>
-        ) : null}
-      </Panel>
+      {setup.isPending ? (
+        <TableSkeleton />
+      ) : !status ? (
+        <EmptyState title="Couldn't load setup" action={<Button loading={setup.isFetching} onClick={() => void setup.refetch()}>Retry</Button>} />
+      ) : (
+        <Panel title={status.complete ? "Setup complete" : "Setup checklist"} count={`${completed.length} of ${steps.length} done`}>
+          {pending.length ? renderSteps(pending) : null}
+          {completed.length ? (
+            <details className={styles.completed}>
+              <summary>{completed.length} completed</summary>
+              {renderSteps(completed)}
+            </details>
+          ) : null}
+        </Panel>
+      )}
     </div>
   );
 }

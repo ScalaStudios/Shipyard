@@ -1,0 +1,37 @@
+.harbor {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 100%;
+  pointer-events: none;
+  color: var(--sy-color-text-muted);
+  mask-image: linear-gradient(to right, transparent, black 40%);
+}
+
+.sun {
+  animation: sunrise 640ms var(--sy-ease-out);
+}
+
+.ship {
+  animation: arrive 720ms var(--sy-ease-out);
+}
+
+.wave {
+  animation: swell 480ms var(--sy-ease-out);
+}
+
+.wave + .wave {
+  animation-duration: 640ms;
+}
+
+@keyframes sunrise {
+  from { transform: translateY(36px); opacity: 0; }
+}
+
+@keyframes arrive {
+  from { transform: translate(-48px, 4px); }
+}
+
+@keyframes swell {
+  from { transform: translateY(20px); }
+}

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Button, EmptyState, Panel, Tag } from "@shipyard/ui";
 import { DataTable } from "../../components/DataTable";
 import table from "../../components/DataTable.module.css";
-import { FormField, formStyles as form } from "../../components/FormField";
+import { FormField, FormToggle, formStyles as form } from "../../components/FormField";
 import { PageHeader } from "../../components/PageHeader";
 import { TableSkeleton } from "../../components/TableSkeleton";
 import { UserIdentity } from "../../components/UserIdentity";
@@ -22,6 +22,7 @@ export function UsersSettingsPage() {
   const [password, setPassword] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const filtered = useMemo(() => {
@@ -34,6 +35,15 @@ export function UsersSettingsPage() {
         (u.display_name ?? "").toLowerCase().includes(q),
     );
   }, [users, query]);
+
+  function showUserForm(open: boolean) {
+    setCreating(open);
+    setUsername("");
+    setEmail("");
+    setDisplayName("");
+    setPassword("");
+    setIsAdmin(false);
+  }
 
   async function refresh() {
     const res = await api.listUsers();
@@ -51,11 +61,7 @@ export function UsersSettingsPage() {
     setBusy(true);
     try {
       await api.createUser({ username, email, display_name: displayName, password, is_admin: isAdmin });
-      setUsername("");
-      setEmail("");
-      setDisplayName("");
-      setPassword("");
-      setIsAdmin(false);
+      showUserForm(false);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "failed to create user");
@@ -66,8 +72,69 @@ export function UsersSettingsPage() {
 
   return (
     <div className={table.stack}>
-      <PageHeader title="Users" description="Everyone with an account on this instance." />
-      <Panel title="All users" count={users.length}>
+      <PageHeader
+        title="Users"
+        actions={
+          <FormToggle label="Create user" open={creating} disabled={busy} onToggle={showUserForm} />
+        }
+      />
+      <Panel>
+        {creating ? (
+          <form className={form.row} onSubmit={createUser}>
+            <FormField label="Username" htmlFor="new-user-username">
+              <input
+                id="new-user-username"
+                className={table.input}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Email" htmlFor="new-user-email">
+              <input
+                id="new-user-email"
+                type="email"
+                className={table.input}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Display name" htmlFor="new-user-display" hint="Optional — defaults to the username.">
+              <input
+                id="new-user-display"
+                className={table.input}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Password" htmlFor="new-user-password">
+              <input
+                id="new-user-password"
+                type="password"
+                className={table.input}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Administrator" htmlFor="new-user-admin" hint="Full access to instance settings and users.">
+              <span className={form.check}>
+                <input
+                  id="new-user-admin"
+                  type="checkbox"
+                  checked={isAdmin}
+                  onChange={(e) => setIsAdmin(e.target.checked)}
+                />
+              </span>
+            </FormField>
+            <div className={form.action}>
+              <Button type="submit" variant="primary" loading={busy}>
+                Create user
+              </Button>
+            </div>
+          </form>
+        ) : null}
         <div className={table.toolbar}>
           <input
             className={table.input}
@@ -86,7 +153,7 @@ export function UsersSettingsPage() {
         ) : filtered.length === 0 ? (
           <EmptyState title="No matching users" description="No username, email, or display name matches that search." />
         ) : (
-          <DataTable>
+          <DataTable key={query} stacked>
             <thead>
               <tr>
                 <th>User</th>
@@ -115,7 +182,7 @@ export function UsersSettingsPage() {
                         {self ? <Tag>You</Tag> : null}
                       </div>
                     </td>
-                    <td className={`${table.muted} ${table.nowrap}`}>{formatTime(u.created_at)}</td>
+                    <td data-label="Created" className={`${table.muted} ${table.nowrap}`}>{formatTime(u.created_at)}</td>
                     <td className={`${table.actionCol} ${table.muted}`} aria-hidden>
                       ›
                     </td>
@@ -125,63 +192,6 @@ export function UsersSettingsPage() {
             </tbody>
           </DataTable>
         )}
-      </Panel>
-
-      <Panel title="Create user">
-        <form className={form.row} onSubmit={createUser}>
-          <FormField label="Username" htmlFor="new-user-username">
-            <input
-              id="new-user-username"
-              className={table.input}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
-            />
-          </FormField>
-          <FormField label="Email" htmlFor="new-user-email">
-            <input
-              id="new-user-email"
-              type="email"
-              className={table.input}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </FormField>
-          <FormField label="Display name" htmlFor="new-user-display" hint="Optional — defaults to the username.">
-            <input
-              id="new-user-display"
-              className={table.input}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-            />
-          </FormField>
-          <FormField label="Password" htmlFor="new-user-password">
-            <input
-              id="new-user-password"
-              type="password"
-              className={table.input}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </FormField>
-          <FormField label="Administrator" htmlFor="new-user-admin" hint="Full access to instance settings and users.">
-            <span className={form.check}>
-              <input
-                id="new-user-admin"
-                type="checkbox"
-                checked={isAdmin}
-                onChange={(e) => setIsAdmin(e.target.checked)}
-              />
-            </span>
-          </FormField>
-          <div className={form.action}>
-            <Button type="submit" variant="primary" loading={busy}>
-              Create user
-            </Button>
-          </div>
-        </form>
       </Panel>
     </div>
   );

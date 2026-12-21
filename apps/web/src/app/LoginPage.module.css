@@ -1,31 +1,39 @@
 .page {
   position: relative;
-  min-height: 100vh;
+  isolation: isolate;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: var(--sy-space-12) 20px;
+  padding: 12svh var(--sy-space-6) min(20vw, 27svh);
+  overflow: clip;
   background: var(--sy-color-bg-canvas);
-  overflow-x: clip;
+}
+
+.fold {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: min(48vw, 90svh);
+  height: 36svh;
+  animation: fold 520ms var(--sy-ease-out);
 }
 
 .atmosphere {
   position: absolute;
-  inset: 0;
-  background: radial-gradient(640px 400px at 50% 0%, rgba(250, 126, 38, 0.14), transparent 70%);
-  pointer-events: none;
+  bottom: 0;
+  right: 0;
+  z-index: -1;
+  width: min(72%, 96svh);
 }
 
 .panel {
-  position: relative;
-  width: min(100%, 480px);
+  width: min(100%, 368px);
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--sy-space-4);
-  padding: var(--sy-space-12) var(--sy-space-8) var(--sy-space-8);
-  border: 1px solid var(--sy-color-border-default);
-  border-radius: var(--sy-radius-dialog);
-  background: var(--sy-color-bg-surface);
-  animation: sy-rise var(--sy-duration-slow) var(--sy-ease-out);
+  animation: global(sy-rise) var(--sy-duration-slow) var(--sy-ease-out);
 }
 
 .brand {
@@ -34,30 +42,28 @@
   justify-content: center;
   gap: var(--sy-space-3);
   font-family: var(--sy-font-display);
-  font-size: 22px;
-  line-height: 1.26;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.brand img {
-  border-radius: var(--sy-radius-control);
+  font-size: 32px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: -0.028em;
 }
 
 .panelHead {
   display: flex;
   flex-direction: column;
   gap: var(--sy-space-2);
-  margin: var(--sy-space-6) 0 var(--sy-space-2);
+  margin: var(--sy-space-4) 0 var(--sy-space-2);
+  animation: global(sy-rise) var(--sy-duration) var(--sy-ease-out);
   text-align: center;
 }
 
 .panel h1 {
   margin: 0;
-  font-size: 30px;
+  font-family: var(--sy-font-display);
+  font-size: 32px;
   line-height: 1.18;
   font-weight: 700;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.035em;
 }
 
 .copy {
@@ -72,21 +78,22 @@
   flex-direction: column;
   gap: var(--sy-space-2);
   color: var(--sy-color-text-primary);
-  font-size: 12px;
+  font-size: var(--sy-text-sm-size);
   line-height: 1.3;
   font-weight: 600;
   letter-spacing: 0.01em;
 }
 
 .field input {
+  width: 100%;
   height: var(--sy-control-height-prominent);
   padding: 0 var(--sy-space-4);
-  border: 1px solid var(--sy-color-border-strong);
+  border: 1px solid var(--sy-color-border-control);
   border-radius: var(--sy-radius-control);
   background: var(--sy-color-bg-subtle);
   color: var(--sy-color-text-primary);
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 400;
   letter-spacing: 0;
   transition: border-color var(--sy-duration-fast) var(--sy-ease-out);
@@ -96,7 +103,37 @@
   border-color: var(--sy-color-text-faint);
 }
 
+.password {
+  position: relative;
+}
+
+.password input {
+  padding-right: var(--sy-space-12);
+}
+
+.password button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--sy-radius-control);
+  color: var(--sy-color-text-muted);
+  cursor: pointer;
+}
+
+.password button:hover {
+  color: var(--sy-color-text-primary);
+}
+
 .panel > button[type="submit"] {
+  margin-top: var(--sy-space-2);
+  font-size: var(--sy-text-md-size);
   min-height: var(--sy-control-height-prominent);
 }
 
@@ -108,7 +145,7 @@
   color: var(--sy-color-status-danger);
   font-size: 13px;
   line-height: 1.55;
-  animation: sy-rise var(--sy-duration) var(--sy-ease-out);
+  animation: global(sy-rise) var(--sy-duration) var(--sy-ease-out);
 }
 
 .switch {
@@ -116,7 +153,7 @@
   margin-top: var(--sy-space-2);
   border: 0;
   background: transparent;
-  color: var(--sy-color-text-faint);
+  color: var(--sy-color-text-muted);
   cursor: pointer;
   padding: 0;
   font-size: 13px;
@@ -180,19 +217,26 @@
   height: 20px;
 }
 
-@keyframes sy-rise {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
+@keyframes fold {
+  from { transform: translate(-32%, -56%); }
 }
 
 @media (max-width: 767px) {
-  .panel {
-    padding: var(--sy-space-8) var(--sy-space-6) var(--sy-space-6);
+  .page {
+    padding-block: 104px max(156px, env(safe-area-inset-bottom));
+  }
+
+  .fold {
+    width: min(76vw, 384px);
+    height: 148px;
+  }
+
+  .atmosphere {
+    width: 540px;
+    right: -48px;
   }
 
   .panel h1 {
-    font-size: 24px;
+    font-size: 26px;
   }
 }

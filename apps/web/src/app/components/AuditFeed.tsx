@@ -1,6 +1,7 @@
 import { EmptyState } from "@shipyard/ui";
 import type { AuditEvent } from "../api";
 import { describeAgent, formatTime } from "../lib/format";
+import { usePagination } from "./DataTable";
 import styles from "./AuditFeed.module.css";
 
 const PHRASES: Record<string, string> = {
@@ -27,30 +28,34 @@ function describe(event: AuditEvent) {
 }
 
 export function AuditFeed({ events, showActor }: { events: AuditEvent[]; showActor?: boolean }) {
+  const { visible, controls } = usePagination(events);
   if (events.length === 0) {
     return <EmptyState title="No activity yet" description="Sign-ins, token changes and administrative actions appear here." />;
   }
   return (
-    <ol className={styles.feed}>
-      {events.map((event) => {
-        const { phrase, subject } = describe(event);
-        return (
-          <li key={event.id} className={styles.item}>
-            <time className={styles.time} dateTime={event.occurred_at}>
-              {formatTime(event.occurred_at)}
-            </time>
-            <span className={styles.text}>
-              {showActor ? <strong>{event.actor_name || "System"} </strong> : null}
-              {showActor ? phrase.charAt(0).toLowerCase() + phrase.slice(1) : phrase}
-              {subject ? <span className={styles.subject}> {subject}</span> : null}
-            </span>
-            <span className={styles.meta}>
-              {event.ip ? <span className="mono">{event.ip}</span> : null}
-              {event.user_agent ? <span>{describeAgent(event.user_agent)}</span> : null}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
+    <>
+      <ol className={styles.feed}>
+        {visible.map((event) => {
+          const { phrase, subject } = describe(event);
+          return (
+            <li key={event.id} className={styles.item}>
+              <time className={styles.time} dateTime={event.occurred_at}>
+                {formatTime(event.occurred_at)}
+              </time>
+              <span className={styles.text}>
+                {showActor ? <strong>{event.actor_name || "System"} </strong> : null}
+                {showActor ? phrase.charAt(0).toLowerCase() + phrase.slice(1) : phrase}
+                {subject ? <span className={styles.subject}> {subject}</span> : null}
+              </span>
+              <span className={styles.meta}>
+                {event.ip ? <span className="mono">{event.ip}</span> : null}
+                {event.user_agent ? <span>{describeAgent(event.user_agent)}</span> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {controls}
+    </>
   );
 }

@@ -20,8 +20,8 @@
 
 .title {
   margin: 0;
-  font-family: var(--sy-font-sans);
-  font-size: var(--sy-text-md-size);
+  font-family: var(--sy-font-display);
+  font-size: 17px;
   line-height: 22px;
   font-weight: 600;
 }
@@ -108,32 +108,36 @@
 }
 
 .swatch[data-mode="dark"] {
-  background: #121212;
+  background: #242429;
 }
 
 .swatch[data-mode="dark"] > span:first-child {
-  background: #151515;
-  border-right: 1px solid #2b2b2b;
+  background: #202025;
+  border-right: 1px solid #404047;
 }
 
 .swatch[data-mode="light"] {
-  background: #fafafa;
+  background: #fff;
 }
 
 .swatch[data-mode="light"] > span:first-child {
-  background: #f4f4f4;
+  background: #f7f7f8;
   border-right: 1px solid #e4e4e4;
 }
 
 .swatch[data-mode="system"] {
-  background: linear-gradient(90deg, #121212 50%, #fafafa 50%);
+  background: linear-gradient(90deg, #242429 50%, #fff 50%);
 }
 
 .swatch[data-mode="system"] > span:first-child {
-  background: #151515;
+  background: #202025;
 }
 
 @media (max-width: 640px) {
+  .head {
+    flex-wrap: wrap;
+  }
+
   .row {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;

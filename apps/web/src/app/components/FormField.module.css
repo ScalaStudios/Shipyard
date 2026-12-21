@@ -5,6 +5,7 @@
   gap: var(--sy-space-3);
   padding: var(--sy-space-4);
   border-bottom: 1px solid var(--sy-color-border-default);
+  animation: global(sy-rise) var(--sy-duration) var(--sy-ease-out);
 }
 
 .field {
@@ -48,4 +49,10 @@
 .action {
   justify-self: start;
   margin-top: calc(var(--sy-text-sm-leading) + var(--sy-space-1));
+}
+
+@media (max-width: 640px) {
+  .action {
+    margin-top: var(--sy-space-1);
+  }
 }

@@ -4,6 +4,7 @@ main:has(.page) {
 }
 
 .page {
+  container-type: inline-size;
   max-width: 1440px;
   min-width: 0;
   margin-inline: auto;
@@ -47,6 +48,11 @@ main:has(.page) {
   border-radius: var(--sy-radius-dialog);
   background: var(--sy-color-bg-surface);
   overflow: hidden;
+}
+
+.page :global(.status-mark__label) {
+  text-transform: capitalize;
+  opacity: 1;
 }
 
 .workspace h2 {
@@ -107,8 +113,26 @@ main:has(.page) {
   border-top: 1px solid var(--sy-color-border-default);
 }
 
-.inspector[data-rail] {
+.inspector[data-list] {
   grid-template-columns: clamp(224px, 22%, 304px) minmax(0, 1fr);
+}
+
+@container (min-width: 936px) {
+  .inspector[data-columns="2"] {
+    grid-template-columns: max(368px, 36%) minmax(0, 1fr);
+  }
+
+  .inspector[data-columns="3"] {
+    grid-template-columns: max(544px, 44%) minmax(0, 1fr);
+  }
+
+  .inspector[data-columns] > :first-child {
+    contain: size;
+    min-height: 236px;
+    max-height: none;
+    border-bottom: 0;
+    border-right: 1px solid var(--sy-color-border-default);
+  }
 }
 
 .job {
@@ -118,6 +142,7 @@ main:has(.page) {
 }
 
 .jobHead {
+  animation: global(sy-rise) var(--sy-duration) var(--sy-ease-out);
   min-height: 48px;
   padding: 12px 16px;
 }
@@ -173,7 +198,7 @@ main:has(.page) {
 }
 
 @media (max-width: 800px) {
-  .inspector[data-rail] {
+  .inspector[data-list] {
     grid-template-columns: minmax(0, 1fr);
   }
 
