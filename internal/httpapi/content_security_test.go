@@ -104,17 +104,28 @@ func TestOCIBlobReadsRequireALinkInTheRepository(t *testing.T) {
 	must(w.s.registry.EnsureRepository(w.ctx, w.pB.ID, "other"))
 
 	foreign, missing := sha256Digest("alpha"), "sha256:"+strings.Repeat("0", 64)
-	var bodies []string
-	for _, d := range []string{foreign, missing} {
+	otherRepo := "/v2/" + w.orgA.Slug + "/" + w.pA.Slug + "/app/blobs/"
+	otherOwner := w.session(w.owner)
+	layerA := "alpha-layer"
+	digestA := sha256Digest(layerA)
+	if rec := w.send(otherOwner, "POST", otherRepo+"uploads/?digest="+digestA, "application/octet-stream", layerA, "", nil); rec.Code != http.StatusCreated {
+		t.Fatalf("upload in org A: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := w.call(otherOwner, "GET", otherRepo+digestA, ""); rec.Code != http.StatusOK || rec.Body.String() != layerA {
+		t.Fatalf("read in org A: %d %q", rec.Code, rec.Body.String())
+	}
+	var missingBody string
+	for _, d := range []string{missing, foreign, digestA} {
 		head := w.call(owner, "HEAD", repo+"/app/blobs/"+d, "")
 		get := w.call(owner, "GET", repo+"/app/blobs/"+d, "")
 		if head.Code != http.StatusNotFound || get.Code != http.StatusNotFound {
 			t.Fatalf("blob %s: head=%d get=%d %q", d, head.Code, get.Code, get.Body.String())
 		}
-		bodies = append(bodies, get.Body.String())
-	}
-	if bodies[0] != bodies[1] {
-		t.Fatalf("foreign and missing blobs differ: %q vs %q", bodies[0], bodies[1])
+		if d == missing {
+			missingBody = get.Body.String()
+		} else if get.Body.String() != missingBody {
+			t.Fatalf("foreign and missing blobs differ: %q vs %q", get.Body.String(), missingBody)
+		}
 	}
 
 	layer := "bravo-layer"
