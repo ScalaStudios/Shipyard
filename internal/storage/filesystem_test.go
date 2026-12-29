@@ -2,6 +2,8 @@ package storage
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -78,5 +80,85 @@ func TestFilesystemPutGetRoundTrip(t *testing.T) {
 	}
 	if !bytes.Equal(got, payload) {
 		t.Fatalf("payload mismatch: %q", got)
+	}
+}
+
+func TestFilesystemPutSyncOrder(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "data", "blobs")
+	store, err := NewFilesystemStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	dest, err := store.pathFor(digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := []string{filepath.Dir(dest), filepath.Join(root, "sha256", "ba"), filepath.Join(root, "sha256"), root}
+	for _, failAt := range []int{0, 1, 2, 3, 4, -1} {
+		t.Run(fmt.Sprintf("failAt=%d", failAt), func(t *testing.T) {
+			failure := errors.New("sync failed")
+			calls := 0
+			store.syncFile = func(file *os.File) error {
+				step := calls
+				calls++
+				if step == 0 {
+					if ok, _ := filepath.Match(filepath.Join(root, "upload-*.tmp"), file.Name()); !ok {
+						t.Fatalf("expected temporary file, got %s", file.Name())
+					}
+				} else {
+					if step > len(dirs) || file.Name() != dirs[step-1] {
+						t.Fatalf("unexpected sync %d on %s", step, file.Name())
+					}
+					if data, err := os.ReadFile(dest); err != nil || string(data) != "abc" {
+						t.Fatalf("blob not published before directory sync: %q, %v", data, err)
+					}
+				}
+				if step == failAt {
+					return failure
+				}
+				return file.Sync()
+			}
+			info, err := store.Put(t.Context(), digest, bytes.NewBufferString("abc"), 3)
+			if failAt >= 0 {
+				if !errors.Is(err, failure) || calls != failAt+1 || info.Digest != "" {
+					t.Fatalf("got %+v, %v after %d syncs", info, err, calls)
+				}
+			} else if err != nil || calls != len(dirs)+1 || info.Digest != digest {
+				t.Fatalf("got %+v, %v after %d syncs", info, err, calls)
+			}
+			if _, err := os.Stat(dest); failAt == 0 && !os.IsNotExist(err) {
+				t.Fatal("published an unsynced file")
+			}
+			if files, err := filepath.Glob(filepath.Join(root, "upload-*.tmp")); err != nil || len(files) != 0 {
+				t.Fatalf("temporary files: %v, %v", files, err)
+			}
+		})
+	}
+}
+
+func TestFilesystemConcurrentPutSameDigest(t *testing.T) {
+	store, err := NewFilesystemStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 12)
+	for range cap(results) {
+		go func() {
+			info, err := store.Put(t.Context(), "", bytes.NewBufferString("abc"), 3)
+			if err == nil {
+				path, pathErr := store.pathFor(info.Digest)
+				data, readErr := os.ReadFile(path)
+				if pathErr != nil || readErr != nil || string(data) != "abc" {
+					err = fmt.Errorf("read after put: %q, %v, %v", data, pathErr, readErr)
+				}
+			}
+			results <- err
+		}()
+	}
+	for range cap(results) {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
 	}
 }
