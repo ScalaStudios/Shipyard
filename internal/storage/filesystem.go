@@ -12,14 +12,17 @@ import (
 )
 
 type FilesystemStore struct {
-	root string
+	root     string
+	syncFile func(*os.File) error
 }
 
 func NewFilesystemStore(root string) (*FilesystemStore, error) {
 	if root == "" {
 		return nil, fmt.Errorf("filesystem storage root is required")
 	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	root = filepath.Clean(root)
+	store := &FilesystemStore{root: root, syncFile: (*os.File).Sync}
+	if err := store.createRoot(root); err != nil {
 		return nil, fmt.Errorf("create storage root: %w", err)
 	}
 	probe, err := os.CreateTemp(root, "writable-*.tmp")
@@ -28,7 +31,36 @@ func NewFilesystemStore(root string) (*FilesystemStore, error) {
 	}
 	probe.Close()
 	os.Remove(probe.Name())
-	return &FilesystemStore{root: root}, nil
+	return store, nil
+}
+
+func (s *FilesystemStore) createRoot(path string) error {
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		return err
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return fmt.Errorf("missing storage parent %s", path)
+	}
+	if err := s.createRoot(parent); err != nil {
+		return err
+	}
+	if err := os.Mkdir(path, 0o755); err != nil && !os.IsExist(err) {
+		return err
+	}
+	return s.syncDir(parent)
+}
+
+func (s *FilesystemStore) syncDir(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	if err := s.syncFile(dir); err != nil {
+		dir.Close()
+		return fmt.Errorf("sync blob directory %s: %w", path, err)
+	}
+	return dir.Close()
 }
 
 func (s *FilesystemStore) Put(ctx context.Context, digest string, r io.Reader, size int64) (BlobInfo, error) {
@@ -60,6 +92,9 @@ func (s *FilesystemStore) Put(ctx context.Context, digest string, r io.Reader, s
 		return BlobInfo{}, fmt.Errorf("digest mismatch: expected %s got %s", digest, computed)
 	}
 
+	if err := s.syncFile(tmp); err != nil {
+		return BlobInfo{}, fmt.Errorf("sync temp blob: %w", err)
+	}
 	if err := tmp.Close(); err != nil {
 		return BlobInfo{}, fmt.Errorf("close temp blob: %w", err)
 	}
@@ -71,11 +106,16 @@ func (s *FilesystemStore) Put(ctx context.Context, digest string, r io.Reader, s
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return BlobInfo{}, fmt.Errorf("create blob dir: %w", err)
 	}
-	if _, err := os.Stat(dest); err == nil {
-		return BlobInfo{Digest: computed, Size: written}, nil
-	}
 	if err := os.Rename(tmpName, dest); err != nil {
 		return BlobInfo{}, fmt.Errorf("finalize blob: %w", err)
+	}
+	for dir := filepath.Dir(dest); ; dir = filepath.Dir(dir) {
+		if err := s.syncDir(dir); err != nil {
+			return BlobInfo{}, err
+		}
+		if dir == s.root {
+			break
+		}
 	}
 	return BlobInfo{Digest: computed, Size: written}, nil
 }
